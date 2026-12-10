@@ -24,3 +24,6 @@ Desktop.ini
 ~$*
 .vscode/
 .idea/
+
+# Local deployment notes (kept untracked)
+docs/DEPLOY.md

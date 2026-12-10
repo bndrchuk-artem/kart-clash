@@ -1,0 +1,14 @@
+services:
+  kart-clash:
+    build: .
+    container_name: kart-clash-server
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+    volumes:
+      - kart_clash_data:/app/server/data
+    restart: unless-stopped
+
+volumes:
+  kart_clash_data:

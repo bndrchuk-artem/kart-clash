@@ -1,0 +1,9 @@
+node_modules
+dist
+.git
+coverage
+docs
+tests
+server/data/profiles.json
+*.log
+.env
