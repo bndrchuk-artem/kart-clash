@@ -50,7 +50,7 @@ export const SHOTS_SPEED = 560;
 export const SHOTS_RADIUS = 5;
 export const SHOTS_DAMAGE = 1;
 export const SHOTS_COOLDOWN_SEC = 0.15;
-export const SHOTS_BURST_INTERVAL_SEC = 0.35;
+export const SHOTS_BURST_INTERVAL_SEC = 0.2;
 export const SHOTS_TTL_SEC = 1.8;
 
 export const SPIKES_AMMO = 1;

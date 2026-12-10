@@ -239,7 +239,7 @@ function spawnBullet(
 
 /**
  * Process discrete weapon firing/activation when input.fireSeq advances.
- * For 'shots' (Автомат), one press triggers the full 6-round burst at 350 ms intervals.
+ * For 'shots' (Автомат), one press triggers the full 6-round burst at 200 ms intervals.
  */
 export function tryFireWeapon(
   kart: KartState,
@@ -323,7 +323,7 @@ export function tryFireWeapon(
     return true;
   }
 
-  // Автомат (shots): fire first bullet immediately and queue remaining rounds at 350 ms intervals.
+  // Автомат (shots): fire first bullet immediately and queue remaining rounds at 200 ms intervals.
   kart.ammo = Math.max(0, kart.ammo - 1);
   kart.burstRemaining = kart.ammo;
   kart.burstTimer = kart.burstRemaining > 0 ? SHOTS_BURST_INTERVAL_SEC : 0;
@@ -336,7 +336,7 @@ export function tryFireWeapon(
 }
 
 /**
- * Advance automatic burst firing for 'shots' (Автомат) every 350 ms until all 6 rounds are fired.
+ * Advance automatic burst firing for 'shots' (Автомат) every 200 ms until all 6 rounds are fired.
  */
 export function stepBurstFire(
   kart: KartState,

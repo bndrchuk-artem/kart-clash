@@ -52,7 +52,7 @@ function makeKart(overrides: Partial<KartState> = {}): KartState {
   };
 }
 
-describe('Combat — rocket, 6-round 350 ms auto-burst, 6.0 s spikes, respawn & invulnerability', () => {
+describe('Combat — rocket, 6-round 200 ms auto-burst, 6.0 s spikes, respawn & invulnerability', () => {
   it('rocket (1 charge) deals 3 damage (100% HP instant kill) and clears weapon slot', () => {
     const events: WorldEvent[] = [];
     const projectiles: ProjectileState[] = [];
@@ -171,7 +171,7 @@ describe('Combat — rocket, 6-round 350 ms auto-burst, 6.0 s spikes, respawn & 
     expect(shieldedBehind.hp).toBe(3);
   });
 
-  it('auto-rifle (shots, 6 rounds) fires all 6 shots at 350 ms intervals after one Space press and deals 1/3 HP per hit', () => {
+  it('auto-rifle (shots, 6 rounds) fires all 6 shots at 200 ms intervals after one Space press and deals 1/3 HP per hit', () => {
     const events: WorldEvent[] = [];
     const projectiles: ProjectileState[] = [];
     let seq = 1;
@@ -212,7 +212,7 @@ describe('Combat — rocket, 6-round 350 ms auto-burst, 6.0 s spikes, respawn & 
       ),
     ).toBe(false);
 
-    // Step through 2.0 seconds (120 ticks) and watch shots #2..#6 fire automatically every 0.35 s (21 ticks)
+    // Step through 2.0 seconds (120 ticks) and watch shots #2..#6 fire automatically every 0.20 s (12 ticks)
     const firedTicks: number[] = [0];
     let hpAfterFirstHit = 3;
     let hpAfterSecondHit = 3;
@@ -231,7 +231,7 @@ describe('Combat — rocket, 6-round 350 ms auto-burst, 6.0 s spikes, respawn & 
     }
 
     expect(firedTicks).toHaveLength(6);
-    expect(firedTicks).toEqual([0, 21, 42, 63, 84, 105]);
+    expect(firedTicks).toEqual([0, 12, 24, 36, 48, 60]);
     expect(hpAfterFirstHit).toBe(2);
     expect(hpAfterSecondHit).toBe(1);
     expect(target.alive).toBe(false);
