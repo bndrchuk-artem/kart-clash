@@ -32,6 +32,7 @@ export interface ClientSession {
 interface RoomInstance {
   code: string;
   isPrivate: boolean;
+  withBots: boolean;
   mapId: MapId;
   world: GameWorld;
   clients: Map<string, ClientSession>;
@@ -72,14 +73,15 @@ export class RoomManager {
     throw new Error('Failed to generate unique room code');
   }
 
-  private createRoom(isPrivate: boolean, mapId: MapId): RoomInstance {
+  private createRoom(isPrivate: boolean, mapId: MapId, withBots = true): RoomInstance {
     const code = this.generateRoomCode();
     const seed = Math.floor(Math.random() * 0xffffffff);
     const room: RoomInstance = {
       code,
       isPrivate,
+      withBots,
       mapId,
-      world: new GameWorld({ mapId, seed, autoFillBots: true }),
+      world: new GameWorld({ mapId, seed, autoFillBots: withBots }),
       clients: new Map(),
       rewardsDistributed: false,
     };
@@ -91,6 +93,7 @@ export class RoomManager {
     return {
       roomCode: room.code,
       isPrivate: room.isPrivate,
+      withBots: room.withBots,
       mapId: room.mapId,
       yourKartId: playerId,
       playersCount: room.clients.size,
@@ -168,8 +171,13 @@ export class RoomManager {
     this.attachSessionToRoom(session, profile, targetRoom);
   }
 
-  public createPrivateRoom(session: ClientSession, profile: PlayerProfile, mapId: MapId): void {
-    const room = this.createRoom(true, mapId);
+  public createPrivateRoom(
+    session: ClientSession,
+    profile: PlayerProfile,
+    mapId: MapId,
+    withBots = true,
+  ): void {
+    const room = this.createRoom(true, mapId, withBots);
     this.attachSessionToRoom(session, profile, room);
   }
 

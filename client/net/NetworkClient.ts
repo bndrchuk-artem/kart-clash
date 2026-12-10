@@ -188,13 +188,14 @@ export class NetworkClient {
     });
   }
 
-  public createRoom(profile: PlayerProfile, mapId: MapId): boolean {
+  public createRoom(profile: PlayerProfile, mapId: MapId, withBots = true): boolean {
     return this.send({
       type: 'create_room',
       playerId: profile.playerId,
       nickname: profile.nickname,
       equippedSkin: profile.equippedSkin,
       mapId,
+      withBots,
     });
   }
 

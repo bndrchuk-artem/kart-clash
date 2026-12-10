@@ -74,6 +74,7 @@ function parseClientMessage(rawText: string): ClientMessage | null {
           nickname: typeof data.nickname === 'string' ? data.nickname : '',
           equippedSkin: typeof data.equippedSkin === 'string' ? data.equippedSkin : '',
           mapId: sanitizeMapId(data.mapId),
+          withBots: typeof data.withBots === 'boolean' ? data.withBots : true,
         };
       case 'join_room':
         if (!isNonEmptyString(data.playerId) || typeof data.roomCode !== 'string') return null;
@@ -281,7 +282,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServerHan
             profile,
             serverTime: Date.now(),
           });
-          roomManager.createPrivateRoom(session, profile, msg.mapId);
+          roomManager.createPrivateRoom(session, profile, msg.mapId, msg.withBots ?? true);
           break;
         }
         case 'join_room': {

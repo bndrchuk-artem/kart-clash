@@ -16,7 +16,7 @@ export interface UIActions {
   onNicknameChange: (name: string) => void;
   onMapSelect: (mapId: MapId) => void;
   onPlayQuickOnline: () => void;
-  onCreatePrivateRoom: () => void;
+  onCreatePrivateRoom: (withBots: boolean) => void;
   onJoinPrivateRoom: (code: string) => void;
   onPlayOfflineBots: () => void;
   onBuySkin: (skinId: string) => void;
@@ -83,6 +83,7 @@ export class UIController {
   private skinsGrid!: HTMLElement;
 
   // Private room modal widgets
+  private roomBotsCheckbox!: HTMLInputElement;
   private roomCodeInput!: HTMLInputElement;
 
   // HUD widgets
@@ -260,11 +261,23 @@ export class UIController {
     rHead.append(rTitle, rClose);
 
     const rBody = el('div', 'room-actions-stack');
+    const botsLabel = el('label', 'checkbox-row');
+    botsLabel.htmlFor = 'kc-room-bots-checkbox';
+    this.roomBotsCheckbox = el('input');
+    this.roomBotsCheckbox.id = 'kc-room-bots-checkbox';
+    this.roomBotsCheckbox.type = 'checkbox';
+    this.roomBotsCheckbox.checked = true;
+    botsLabel.append(
+      this.roomBotsCheckbox,
+      el('span', 'checkbox-label-text', 'Боти'),
+    );
+
     const createRoomBtn = el('button', 'btn-primary', 'Створити нову кімнату');
     createRoomBtn.type = 'button';
     createRoomBtn.addEventListener('click', () => {
+      const withBots = this.roomBotsCheckbox.checked;
       this.roomDialog.close();
-      this.actions.onCreatePrivateRoom();
+      this.actions.onCreatePrivateRoom(withBots);
     });
 
     const joinGroup = el('div', 'field-group');
@@ -289,7 +302,7 @@ export class UIController {
     });
     joinRow.append(this.roomCodeInput, joinSubmitBtn);
     joinGroup.append(joinLabel, joinRow);
-    rBody.append(createRoomBtn, joinGroup);
+    rBody.append(botsLabel, createRoomBtn, joinGroup);
     this.roomDialog.append(rHead, rBody);
 
     // 4. HUD Layer
@@ -524,8 +537,9 @@ export class UIController {
     }
 
     if (room.isPrivate) {
+      const botsNote = room.withBots ? '' : ' • Без ботів';
       this.hudModeBadge.append(
-        `Приватна: ${room.roomCode} • ${room.playersCount}/${room.maxPlayers} `,
+        `Приватна: ${room.roomCode} • ${room.playersCount}/${room.maxPlayers}${botsNote} `,
       );
       const copyBtn = el('button', 'copy-mini-btn', 'Копіювати');
       copyBtn.type = 'button';

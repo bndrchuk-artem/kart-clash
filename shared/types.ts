@@ -167,6 +167,7 @@ export interface WorldSnapshot {
 export interface RoomInfo {
   roomCode: string;
   isPrivate: boolean;
+  withBots: boolean;
   mapId: MapId;
   yourKartId: string;
   playersCount: number;
@@ -193,6 +194,7 @@ export type ClientMessage =
       nickname: string;
       equippedSkin: string;
       mapId: MapId;
+      withBots?: boolean;
     }
   | {
       type: 'join_room';

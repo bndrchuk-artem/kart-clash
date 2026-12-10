@@ -178,4 +178,26 @@ describe('BotAI — 4-state FSM, aim delay, OBB LOS guard and room slot manageme
     expect(world.removeHumanPlayer('p1')).toBe(true);
     expect(world.karts.filter((k) => k.isBot)).toHaveLength(6);
   });
+
+  it('keeps 0 bots when autoFillBots is false (human-only private room)', () => {
+    const world = new GameWorld({ mapId: 'ice_stadium', seed: 456, autoFillBots: false });
+    expect(world.karts).toHaveLength(0);
+
+    expect(world.addHumanPlayer({ id: 'h1', name: 'Гравець 1', skinId: 'classic_red' })).toBe(true);
+    expect(world.karts).toHaveLength(1);
+    expect(world.karts.filter((k) => k.isBot)).toHaveLength(0);
+
+    expect(world.addHumanPlayer({ id: 'h2', name: 'Гравець 2', skinId: 'cobalt_storm' })).toBe(true);
+    expect(world.karts).toHaveLength(2);
+    expect(world.karts.filter((k) => k.isBot)).toHaveLength(0);
+
+    for (let i = 0; i < 60; i++) {
+      world.step(TICK_DT);
+    }
+    expect(world.karts.filter((k) => k.isBot)).toHaveLength(0);
+
+    expect(world.removeHumanPlayer('h1')).toBe(true);
+    expect(world.karts).toHaveLength(1);
+    expect(world.karts.filter((k) => k.isBot)).toHaveLength(0);
+  });
 });

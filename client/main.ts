@@ -21,6 +21,7 @@ function bootstrap(): void {
   let selectedMapId: MapId = 'city_polygon';
   let activeMode: 'menu' | 'offline' | 'online' = 'menu';
   let lastOnlineRoomMode: 'quick' | 'private' = 'quick';
+  let lastPrivateWithBots = true;
   let localKartId = 'local_player';
   let currentRoomCode: string | null = null;
 
@@ -59,17 +60,18 @@ function bootstrap(): void {
         }
         network.joinQuick(profileStore.getProfile(), selectedMapId);
       },
-      onCreatePrivateRoom: async () => {
+      onCreatePrivateRoom: async (withBots) => {
         sfx.unlock();
         sfx.playUiClick();
         lastOnlineRoomMode = 'private';
+        lastPrivateWithBots = withBots;
         const ok = await network.connect();
         if (!ok) {
           ui.showToast('Сервер недоступний — запущено офлайн-матч із ботами!');
           startOffline();
           return;
         }
-        network.createRoom(profileStore.getProfile(), selectedMapId);
+        network.createRoom(profileStore.getProfile(), selectedMapId, withBots);
       },
       onJoinPrivateRoom: async (code) => {
         sfx.unlock();
@@ -148,7 +150,7 @@ function bootstrap(): void {
         if (activeMode === 'online' && network.isConnected()) {
           currentRoomCode = null;
           if (lastOnlineRoomMode === 'private') {
-            network.createRoom(profileStore.getProfile(), selectedMapId);
+            network.createRoom(profileStore.getProfile(), selectedMapId, lastPrivateWithBots);
           } else {
             network.joinQuick(profileStore.getProfile(), selectedMapId);
           }
