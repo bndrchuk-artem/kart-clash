@@ -628,52 +628,9 @@ dialog::backdrop {
 
 .hud-bottom {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: flex-end;
   gap: 12px;
-}
-
-.weapon-panel {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  min-width: 250px;
-}
-
-.weapon-badge {
-  width: 38px;
-  height: 38px;
-  border-radius: 9px;
-  background: rgba(56, 189, 248, 0.16);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  font-weight: 900;
-}
-
-.weapon-name {
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.ammo-pips {
-  display: flex;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.pip {
-  width: 15px;
-  height: 6px;
-  border-radius: 2px;
-  background: var(--cyan);
-}
-
-.pip.empty {
-  background: rgba(148, 163, 184, 0.25);
 }
 
 .hud-bottom-right {

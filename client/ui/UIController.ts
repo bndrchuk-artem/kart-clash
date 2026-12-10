@@ -1,4 +1,3 @@
-import { SPIKES_DURATION_SEC } from '../../shared/config/balance';
 import { MAP_LIST } from '../../shared/data/maps';
 import { getSkinById, SKINS } from '../../shared/data/skins';
 import type {
@@ -93,9 +92,6 @@ export class UIController {
   private hudArenaName!: HTMLElement;
   private hudTimer!: HTMLElement;
   private hudLeaderboard!: HTMLElement;
-  private hudWeaponIcon!: HTMLElement;
-  private hudWeaponName!: HTMLElement;
-  private hudWeaponPips!: HTMLElement;
   private hudRespawnBanner!: HTMLElement;
   private hudSoundBtn!: HTMLButtonElement;
   private pauseSoundBtn!: HTMLButtonElement;
@@ -337,13 +333,6 @@ export class UIController {
     this.hudRespawnBanner = el('div', 'hud-pill respawn-banner hidden');
 
     const hudBottom = el('div', 'hud-bottom');
-    const weaponPanel = el('div', 'hud-pill weapon-panel');
-    this.hudWeaponIcon = el('div', 'weapon-badge', '—');
-    const wInfo = el('div');
-    this.hudWeaponName = el('div', 'weapon-name', 'Зброя: порожньо');
-    this.hudWeaponPips = el('div', 'ammo-pips');
-    wInfo.append(this.hudWeaponName, this.hudWeaponPips);
-    weaponPanel.append(this.hudWeaponIcon, wInfo);
 
     const hudBottomRight = el('div', 'hud-bottom-right');
     const quickBtns = el('div', 'hud-quick-btns');
@@ -362,7 +351,7 @@ export class UIController {
       'Миша — кермо • ЛКМ — газ • Пробіл — вогонь • Esc — пауза',
     );
     hudBottomRight.append(quickBtns, hudLegend);
-    hudBottom.append(weaponPanel, hudBottomRight);
+    hudBottom.append(hudBottomRight);
 
     this.hudLayer.append(hudTop, this.hudRespawnBanner, hudBottom);
 
@@ -688,33 +677,6 @@ export class UIController {
       this.hudRespawnBanner.textContent = `Невразливість: ${me.invulnTimer.toFixed(1)} с`;
     } else {
       this.hudRespawnBanner.classList.add('hidden');
-    }
-
-    this.hudWeaponPips.textContent = '';
-    if (me.spikesTimer > 0) {
-      this.hudWeaponIcon.textContent = '⚙';
-      this.hudWeaponName.textContent = `Шипи активні • ${me.spikesTimer.toFixed(1)} с`;
-      const pct = Math.max(1, Math.min(6, Math.ceil((me.spikesTimer / SPIKES_DURATION_SEC) * 6)));
-      for (let i = 0; i < 6; i++) {
-        this.hudWeaponPips.append(el('span', `pip ${i < pct ? '' : 'empty'}`));
-      }
-    } else if (me.weapon === 'rocket') {
-      this.hudWeaponIcon.textContent = '🚀';
-      this.hudWeaponName.textContent = 'Ракета • 1/1 (Пробіл)';
-      this.hudWeaponPips.append(el('span', 'pip'));
-    } else if (me.weapon === 'shots') {
-      this.hudWeaponIcon.textContent = '•';
-      this.hudWeaponName.textContent = `Автомат • ${me.ammo}/6 (Пробіл)`;
-      for (let i = 0; i < 6; i++) {
-        this.hudWeaponPips.append(el('span', `pip ${i < me.ammo ? '' : 'empty'}`));
-      }
-    } else if (me.weapon === 'spikes') {
-      this.hudWeaponIcon.textContent = '⚙';
-      this.hudWeaponName.textContent = `Шипи готові • ${SPIKES_DURATION_SEC.toFixed(1)} с (Пробіл)`;
-      this.hudWeaponPips.append(el('span', 'pip'));
-    } else {
-      this.hudWeaponIcon.textContent = '—';
-      this.hudWeaponName.textContent = 'Зброя: порожньо (зберіть ?)';
     }
 
     if (this.currentRoom) {

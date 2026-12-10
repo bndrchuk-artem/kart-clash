@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
 import {
-  CRATE_RESPAWN_SEC,
   KART_MAX_SPEED,
   TICK_DT,
 } from '../../../shared/config/balance';
@@ -33,8 +32,6 @@ export interface ArenaCallbacks {
 interface CrateVisual {
   pad: Phaser.GameObjects.Graphics;
   box: Phaser.GameObjects.Container;
-  cdGfx: Phaser.GameObjects.Graphics;
-  cdText: Phaser.GameObjects.Text;
   lastActive: boolean;
 }
 
@@ -83,6 +80,7 @@ export class ArenaScene extends Phaser.Scene {
   private latestSnapshot: WorldSnapshot | null = null;
   private accumulatorSec = 0;
   private smokeAccumSec = 0;
+  private wreckSmokeAccumSec = 0;
   private lastCountdownSec = -1;
 
   // Input state (Mouse steering + LMB gas + Space fire + Esc pause; NO RMB/S)
@@ -414,7 +412,8 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
     const vis = this.kartVisuals.get(this.localKartId);
-    if (!vis || !vis.bodyContainer.visible) return;
+    const localKart = this.latestSnapshot?.karts.find((k) => k.id === this.localKartId);
+    if (!vis || !localKart || !localKart.alive) return;
 
     if (this.pointerInitialized) {
       const wp = this.cameras.main.getWorldPoint(this.pointerScreenX, this.pointerScreenY);
@@ -482,6 +481,30 @@ export class ArenaScene extends Phaser.Scene {
           alpha: 0,
           scale: 2.1,
           duration: 240,
+          onComplete: () => puff.destroy(),
+        });
+      }
+    }
+
+    // Wrecked kart smoldering smoke while awaiting respawn
+    this.wreckSmokeAccumSec += dtSec;
+    if (this.wreckSmokeAccumSec >= 0.14 && snap) {
+      this.wreckSmokeAccumSec = 0;
+      for (const kart of snap.karts) {
+        if (kart.alive) continue;
+        const vis = this.kartVisuals.get(kart.id);
+        if (!vis) continue;
+        const ox = (Math.random() - 0.5) * 14;
+        const oy = (Math.random() - 0.5) * 10;
+        const puff = this.add
+          .circle(vis.bodyContainer.x + ox, vis.bodyContainer.y + oy, 5, 0x475569, 0.6)
+          .setDepth(22);
+        this.tweens.add({
+          targets: puff,
+          y: puff.y - 18,
+          alpha: 0,
+          scale: 1.85,
+          duration: 420,
           onComplete: () => puff.destroy(),
         });
       }
@@ -620,24 +643,6 @@ export class ArenaScene extends Phaser.Scene {
     if (!vis) return;
 
     vis.box.setVisible(crate.active);
-    vis.cdGfx.setVisible(!crate.active);
-    vis.cdText.setVisible(!crate.active);
-
-    if (!crate.active) {
-      const progress = Phaser.Math.Clamp(1 - crate.respawnTimer / CRATE_RESPAWN_SEC, 0, 1);
-      vis.cdGfx.clear();
-      vis.cdGfx.lineStyle(4, 0xffd166, 1);
-      vis.cdGfx.beginPath();
-      vis.cdGfx.arc(
-        crate.x,
-        crate.y,
-        18,
-        -Math.PI / 2,
-        -Math.PI / 2 + Math.PI * 2 * progress,
-      );
-      vis.cdGfx.strokePath();
-      vis.cdText.setText(`${Math.ceil(crate.respawnTimer)}с`);
-    }
     vis.lastActive = crate.active;
   }
 
@@ -721,8 +726,6 @@ export class ArenaScene extends Phaser.Scene {
     for (const cv of this.crateVisuals.values()) {
       cv.pad.destroy();
       cv.box.destroy(true);
-      cv.cdGfx.destroy();
-      cv.cdText.destroy();
     }
     this.crateVisuals.clear();
 
@@ -898,6 +901,8 @@ export class ArenaScene extends Phaser.Scene {
 
       const box = this.add.container(pos.x, pos.y).setDepth(12);
       const boxGfx = this.add.graphics();
+      boxGfx.fillStyle(0xffc300, 0.22);
+      boxGfx.fillRoundedRect(-21, -21, 42, 42, 10);
       boxGfx.fillStyle(0xffb703, 1);
       boxGfx.fillRoundedRect(-17, -17, 34, 34, 7);
       boxGfx.lineStyle(2.5, 0xfff3b0, 1);
@@ -911,21 +916,8 @@ export class ArenaScene extends Phaser.Scene {
         })
         .setOrigin(0.5);
       box.add([boxGfx, qText]);
-      applySafeGlow(box, 0xffc300, 2.5);
 
-      const cdGfx = this.add.graphics().setDepth(12).setVisible(false);
-      const cdText = this.add
-        .text(pos.x, pos.y + 1, '6с', {
-          fontFamily: '"Segoe UI", system-ui, sans-serif',
-          fontSize: '11px',
-          fontStyle: 'bold',
-          color: map.theme === 'city' ? '#e2e8f0' : '#0f172a',
-        })
-        .setOrigin(0.5)
-        .setDepth(12)
-        .setVisible(false);
-
-      this.crateVisuals.set(id, { pad, box, cdGfx, cdText, lastActive: true });
+      this.crateVisuals.set(id, { pad, box, lastActive: true });
     });
   }
 

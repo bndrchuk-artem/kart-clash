@@ -125,6 +125,80 @@ function drawSpikesRing(g: Phaser.GameObjects.Graphics): void {
   }
 }
 
+function drawRocketMount(g: Phaser.GameObjects.Graphics): void {
+  g.clear();
+  // Launcher rail mounted over the kart chassis pointing forward (+X)
+  g.fillStyle(0x1e293b, 0.96);
+  g.fillRoundedRect(-10, -5, 25, 10, 3);
+  g.lineStyle(1.2, 0x94a3b8, 0.9);
+  g.strokeRoundedRect(-10, -5, 25, 10, 3);
+
+  // Tail fins
+  g.fillStyle(0xffbe0b, 1);
+  g.fillTriangle(-7, -4.5, -1, -7, 2, -4.5);
+  g.fillTriangle(-7, 4.5, -1, 7, 2, 4.5);
+
+  // Rocket tube
+  g.fillStyle(0xff595e, 1);
+  g.fillRoundedRect(-3, -4, 22, 8, 3);
+  g.lineStyle(1, 0x7f1d1d, 0.9);
+  g.strokeRoundedRect(-3, -4, 22, 8, 3);
+
+  // White nose cone
+  g.fillStyle(0xf8fafc, 1);
+  g.fillTriangle(18, -4, 27, 0, 18, 4);
+}
+
+function drawRifleMount(g: Phaser.GameObjects.Graphics): void {
+  g.clear();
+  // Heavy receiver housing
+  g.fillStyle(0x1e293b, 0.96);
+  g.fillRoundedRect(-8, -5.5, 21, 11, 3);
+  g.lineStyle(1.3, 0x94a3b8, 0.95);
+  g.strokeRoundedRect(-8, -5.5, 21, 11, 3);
+
+  // Cyan energy/ammo core
+  g.fillStyle(0x38bdf8, 1);
+  g.fillRoundedRect(-3, -3, 10, 6, 2);
+
+  // Twin steel barrels extending forward (+X)
+  g.fillStyle(0xe2e8f0, 1);
+  g.fillRect(12, -4, 15, 2.5);
+  g.fillRect(12, 1.5, 15, 2.5);
+
+  // Dark muzzle tips
+  g.fillStyle(0x0f172a, 1);
+  g.fillRect(25, -4, 3, 2.5);
+  g.fillRect(25, 1.5, 3, 2.5);
+}
+
+function drawWreckOverlay(g: Phaser.GameObjects.Graphics): void {
+  g.clear();
+  const bw = KART_VISUAL_WIDTH;
+  const bh = KART_VISUAL_HEIGHT;
+
+  // Soot & charred surface over chassis
+  g.fillStyle(0x0f172a, 0.62);
+  g.fillRoundedRect(-bw / 2 - 1, -bh / 2 - 1, bw + 2, bh + 2, 7);
+
+  // Scorch marks
+  g.fillStyle(0x090d15, 0.8);
+  g.fillCircle(-8, -3, 6.5);
+  g.fillCircle(9, 4, 5.5);
+
+  // Glowing ember cracks
+  g.lineStyle(2, 0xf97316, 0.85);
+  g.lineBetween(-14, -9, 2, 1);
+  g.lineBetween(2, 1, 15, -7);
+  g.lineStyle(1.5, 0xef4444, 0.8);
+  g.lineBetween(-11, 8, 5, -2);
+
+  // Dark X crack across wrecked frame
+  g.lineStyle(2.4, 0x020617, 0.92);
+  g.lineBetween(-15, -10, 15, 10);
+  g.lineBetween(-15, 10, 15, -10);
+}
+
 /**
  * Manages Phaser 3.90 display objects for a single kart (chassis, spikes ring, HP bar, label).
  */
@@ -134,6 +208,9 @@ export class KartVisual {
 
   private readonly chassisGfx: Phaser.GameObjects.Graphics;
   private readonly shieldGfx: Phaser.GameObjects.Graphics;
+  private readonly wreckGfx: Phaser.GameObjects.Graphics;
+  private readonly rocketMountGfx: Phaser.GameObjects.Graphics;
+  private readonly rifleMountGfx: Phaser.GameObjects.Graphics;
   private readonly spikesGfx: Phaser.GameObjects.Graphics;
   private readonly hpGfx: Phaser.GameObjects.Graphics;
   private readonly nameText: Phaser.GameObjects.Text;
@@ -155,12 +232,31 @@ export class KartVisual {
     this.shieldGfx.setVisible(false);
 
     this.chassisGfx = scene.add.graphics();
+    this.wreckGfx = scene.add.graphics();
+    drawWreckOverlay(this.wreckGfx);
+    this.wreckGfx.setVisible(false);
+
+    this.rocketMountGfx = scene.add.graphics();
+    drawRocketMount(this.rocketMountGfx);
+    this.rocketMountGfx.setVisible(false);
+
+    this.rifleMountGfx = scene.add.graphics();
+    drawRifleMount(this.rifleMountGfx);
+    this.rifleMountGfx.setVisible(false);
+
     this.spikesGfx = scene.add.graphics();
     drawSpikesRing(this.spikesGfx);
     applySafeGlow(this.spikesGfx, 0x94a3b8, 2);
     this.spikesGfx.setVisible(false);
 
-    this.bodyContainer.add([this.shieldGfx, this.chassisGfx, this.spikesGfx]);
+    this.bodyContainer.add([
+      this.shieldGfx,
+      this.chassisGfx,
+      this.wreckGfx,
+      this.rocketMountGfx,
+      this.rifleMountGfx,
+      this.spikesGfx,
+    ]);
 
     this.nameText = scene.add
       .text(0, -40, state.name, {
@@ -182,7 +278,7 @@ export class KartVisual {
     this.spikeBadgeBg.strokeRoundedRect(-20, 33, 40, 17, 4);
 
     this.spikeBadgeText = scene.add
-      .text(0, 41.5, '9.0с', {
+      .text(0, 41.5, '6.0с', {
         fontFamily: '"Segoe UI", system-ui, sans-serif',
         fontSize: '10.5px',
         fontStyle: 'bold',
@@ -225,16 +321,29 @@ export class KartVisual {
     isLocalPlayer: boolean,
     timeSec: number,
   ): void {
-    const visible = state.alive;
-    this.bodyContainer.setVisible(visible);
-    this.hudContainer.setVisible(visible);
-    if (!visible) return;
-
     if (state.skinId !== this.lastSkinId || isLocalPlayer !== this.lastIsLocal) {
       drawKartChassis(this.chassisGfx, getSkinById(state.skinId), isLocalPlayer);
       this.lastSkinId = state.skinId;
       this.lastIsLocal = isLocalPlayer;
     }
+
+    this.bodyContainer.setVisible(true);
+
+    if (!state.alive) {
+      this.hudContainer.setVisible(false);
+      this.bodyContainer.setAlpha(0.72);
+      this.wreckGfx.setVisible(true);
+      this.shieldGfx.setVisible(false);
+      this.rocketMountGfx.setVisible(false);
+      this.rifleMountGfx.setVisible(false);
+      this.spikesGfx.setVisible(false);
+      this.spikeBadgeBg.setVisible(false);
+      this.spikeBadgeText.setVisible(false);
+      return;
+    }
+
+    this.hudContainer.setVisible(true);
+    this.wreckGfx.setVisible(false);
 
     if (state.name !== this.lastName) {
       this.nameText.setText(state.name);
@@ -245,6 +354,10 @@ export class KartVisual {
       this.redrawHp(state.hp);
       this.lastHp = state.hp;
     }
+
+    // Mounted weapon visuals directly on the kart chassis
+    this.rocketMountGfx.setVisible(state.weapon === 'rocket');
+    this.rifleMountGfx.setVisible(state.weapon === 'shots' || state.burstRemaining > 0);
 
     // 2.0 s post-respawn invulnerability flicker
     if (state.invulnTimer > 0) {
