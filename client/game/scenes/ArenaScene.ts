@@ -18,7 +18,7 @@ import type {
 } from '../../../shared/types';
 import type { SfxSynth } from '../../audio/SfxSynth';
 import type { NetworkClient } from '../../net/NetworkClient';
-import { applySafeGlow, KartVisual } from '../KartRenderer';
+import { KartVisual } from '../KartRenderer';
 
 export type SceneMode = 'attract' | 'offline' | 'online';
 
@@ -36,8 +36,22 @@ interface CrateVisual {
 }
 
 interface ProjectileVisual {
-  container: Phaser.GameObjects.Container;
+  sprite: Phaser.GameObjects.Image;
   type: 'rocket' | 'bullet';
+  vx: number;
+  vy: number;
+}
+
+interface PooledParticle {
+  sprite: Phaser.GameObjects.Image;
+  active: boolean;
+  age: number;
+  life: number;
+  vx: number;
+  vy: number;
+  startScale: number;
+  endScale: number;
+  startAlpha: number;
 }
 
 interface InterpState {
@@ -74,6 +88,10 @@ export class ArenaScene extends Phaser.Scene {
   private crateVisuals = new Map<string, CrateVisual>();
   private kartVisuals = new Map<string, KartVisual>();
   private projVisuals = new Map<string, ProjectileVisual>();
+  private rocketPool: Phaser.GameObjects.Image[] = [];
+  private bulletPool: Phaser.GameObjects.Image[] = [];
+  private vfxParticlePool: PooledParticle[] = [];
+  private vfxRingPool: PooledParticle[] = [];
   private interpStates = new Map<string, InterpState>();
   private aimGfx!: Phaser.GameObjects.Graphics;
 
@@ -117,6 +135,7 @@ export class ArenaScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#0d1117');
 
     this.aimGfx = this.add.graphics().setDepth(45);
+    this.initVfxPools();
     this.setupInputs();
     this.startAttractMode('city_polygon');
 
@@ -378,8 +397,14 @@ export class ArenaScene extends Phaser.Scene {
         this.network.sendInput(this.collectInput());
       }
       this.interpolateKarts(nowSec);
+      if (!this.paused) {
+        this.advanceOnlineProjectiles(dtSec);
+      }
     }
 
+    if (!this.paused) {
+      this.updatePooledVfx(dtSec);
+    }
     this.updateAimReticle();
     this.updateSmokeAndAudio(dtSec);
     this.focusCameraOnLocalKart();
@@ -469,24 +494,17 @@ export class ArenaScene extends Phaser.Scene {
       }
     }
 
-    // Rocket smoke trail particles
+    // Rocket smoke trail particles (object-pooled, zero allocations)
     this.smokeAccumSec += dtSec;
-    if (this.smokeAccumSec >= 0.03) {
+    if (this.smokeAccumSec >= 0.045) {
       this.smokeAccumSec = 0;
       for (const pv of this.projVisuals.values()) {
         if (pv.type !== 'rocket') continue;
-        const puff = this.add.circle(pv.container.x, pv.container.y, 4.5, 0xe2e8f0, 0.55).setDepth(18);
-        this.tweens.add({
-          targets: puff,
-          alpha: 0,
-          scale: 2.1,
-          duration: 240,
-          onComplete: () => puff.destroy(),
-        });
+        this.emitParticle(pv.sprite.x, pv.sprite.y, 0xe2e8f0, 0.42, 0.85, 0.24, 0.55, 0, 0);
       }
     }
 
-    // Wrecked kart smoldering smoke while awaiting respawn
+    // Wrecked kart smoldering smoke while awaiting respawn (object-pooled)
     this.wreckSmokeAccumSec += dtSec;
     if (this.wreckSmokeAccumSec >= 0.14 && snap) {
       this.wreckSmokeAccumSec = 0;
@@ -496,17 +514,17 @@ export class ArenaScene extends Phaser.Scene {
         if (!vis) continue;
         const ox = (Math.random() - 0.5) * 14;
         const oy = (Math.random() - 0.5) * 10;
-        const puff = this.add
-          .circle(vis.bodyContainer.x + ox, vis.bodyContainer.y + oy, 5, 0x475569, 0.6)
-          .setDepth(22);
-        this.tweens.add({
-          targets: puff,
-          y: puff.y - 18,
-          alpha: 0,
-          scale: 1.85,
-          duration: 420,
-          onComplete: () => puff.destroy(),
-        });
+        this.emitParticle(
+          vis.bodyContainer.x + ox,
+          vis.bodyContainer.y + oy,
+          0x475569,
+          0.45,
+          0.85,
+          0.42,
+          0.6,
+          0,
+          -42,
+        );
       }
     }
   }
@@ -573,22 +591,24 @@ export class ArenaScene extends Phaser.Scene {
       }
     }
 
-    // 3. Projectiles
+    // 3. Projectiles (pooled Image sprites, zero runtime Graphics/PostFX allocation)
     const seenProj = new Set<string>();
     for (const proj of snapshot.projectiles) {
       seenProj.add(proj.id);
       let pv = this.projVisuals.get(proj.id);
       if (!pv) {
-        pv = this.createProjectileVisual(proj);
+        pv = this.acquireProjectileVisual(proj);
         this.projVisuals.set(proj.id, pv);
       }
-      pv.container.setPosition(proj.x, proj.y);
-      pv.container.setRotation(proj.angle);
+      pv.vx = proj.vx;
+      pv.vy = proj.vy;
+      pv.sprite.setPosition(proj.x, proj.y);
+      pv.sprite.setRotation(proj.angle);
     }
 
     for (const [id, pv] of this.projVisuals.entries()) {
       if (!seenProj.has(id)) {
-        pv.container.destroy(true);
+        this.releaseProjectileVisual(pv);
         this.projVisuals.delete(id);
       }
     }
@@ -613,29 +633,168 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
-  private createProjectileVisual(proj: ProjectileState): ProjectileVisual {
-    const container = this.add.container(proj.x, proj.y).setDepth(25);
-    const g = this.add.graphics();
+  private advanceOnlineProjectiles(dtSec: number): void {
+    for (const pv of this.projVisuals.values()) {
+      pv.sprite.x += pv.vx * dtSec;
+      pv.sprite.y += pv.vy * dtSec;
+    }
+  }
 
-    if (proj.type === 'rocket') {
-      g.fillStyle(0xffbe0b, 1);
-      g.fillTriangle(-10, -4, -22, 0, -10, 4);
-      g.fillStyle(0xff595e, 1);
-      g.fillRoundedRect(-11, -5, 22, 10, 5);
-      g.fillStyle(0xffffff, 1);
-      g.fillRoundedRect(4, -3, 5, 6, 2);
-      container.add(g);
-      applySafeGlow(container, 0xff595e, 3.5);
+  private acquireProjectileVisual(proj: ProjectileState): ProjectileVisual {
+    const isRocket = proj.type === 'rocket';
+    const pool = isRocket ? this.rocketPool : this.bulletPool;
+    const sprite =
+      pool.pop() ??
+      this.add.image(proj.x, proj.y, isRocket ? 'proj_rocket' : 'proj_bullet').setDepth(25);
+
+    sprite.setPosition(proj.x, proj.y);
+    sprite.setRotation(proj.angle);
+    sprite.setActive(true);
+    sprite.setVisible(true);
+
+    return {
+      sprite,
+      type: proj.type,
+      vx: proj.vx,
+      vy: proj.vy,
+    };
+  }
+
+  private releaseProjectileVisual(pv: ProjectileVisual): void {
+    pv.sprite.setActive(false);
+    pv.sprite.setVisible(false);
+    if (pv.type === 'rocket') {
+      this.rocketPool.push(pv.sprite);
     } else {
-      g.fillStyle(0x38bdf8, 1);
-      g.fillRoundedRect(-8, -3, 16, 6, 3);
-      g.fillStyle(0xe0f2fe, 1);
-      g.fillRoundedRect(1, -1.5, 6, 3, 1.5);
-      container.add(g);
-      applySafeGlow(container, 0x38bdf8, 2.5);
+      this.bulletPool.push(pv.sprite);
+    }
+  }
+
+  private initVfxPools(): void {
+    for (let i = 0; i < 72; i++) {
+      const sprite = this.add.image(0, 0, 'vfx_particle').setDepth(24).setVisible(false).setActive(false);
+      this.vfxParticlePool.push({
+        sprite,
+        active: false,
+        age: 0,
+        life: 0.25,
+        vx: 0,
+        vy: 0,
+        startScale: 0.4,
+        endScale: 0.8,
+        startAlpha: 0.9,
+      });
+    }
+    for (let i = 0; i < 8; i++) {
+      const sprite = this.add.image(0, 0, 'vfx_ring').setDepth(35).setVisible(false).setActive(false);
+      this.vfxRingPool.push({
+        sprite,
+        active: false,
+        age: 0,
+        life: 0.28,
+        vx: 0,
+        vy: 0,
+        startScale: 0.4,
+        endScale: 2,
+        startAlpha: 0.9,
+      });
+    }
+  }
+
+  private resetVfxPools(): void {
+    for (const p of this.vfxParticlePool) {
+      p.active = false;
+      p.sprite.setVisible(false).setActive(false);
+    }
+    for (const r of this.vfxRingPool) {
+      r.active = false;
+      r.sprite.setVisible(false).setActive(false);
+    }
+  }
+
+  private emitParticle(
+    x: number,
+    y: number,
+    tint: number,
+    startScale: number,
+    endScale: number,
+    life: number,
+    startAlpha: number,
+    vx: number,
+    vy: number,
+  ): void {
+    for (const slot of this.vfxParticlePool) {
+      if (slot.active) continue;
+      slot.active = true;
+      slot.age = 0;
+      slot.life = life;
+      slot.vx = vx;
+      slot.vy = vy;
+      slot.startScale = startScale;
+      slot.endScale = endScale;
+      slot.startAlpha = startAlpha;
+      slot.sprite
+        .setPosition(x, y)
+        .setTint(tint)
+        .setScale(startScale)
+        .setAlpha(startAlpha)
+        .setActive(true)
+        .setVisible(true);
+      return;
+    }
+  }
+
+  private emitRing(x: number, y: number, radius: number, tint: number): void {
+    for (const slot of this.vfxRingPool) {
+      if (slot.active) continue;
+      slot.active = true;
+      slot.age = 0;
+      slot.life = 0.28;
+      slot.vx = 0;
+      slot.vy = 0;
+      slot.startScale = 0.4;
+      slot.endScale = Math.max(1.2, radius / 26);
+      slot.startAlpha = 0.9;
+      slot.sprite
+        .setPosition(x, y)
+        .setTint(tint)
+        .setScale(0.4)
+        .setAlpha(0.9)
+        .setActive(true)
+        .setVisible(true);
+      return;
+    }
+  }
+
+  private updatePooledVfx(dtSec: number): void {
+    for (const p of this.vfxParticlePool) {
+      if (!p.active) continue;
+      p.age += dtSec;
+      if (p.age >= p.life) {
+        p.active = false;
+        p.sprite.setVisible(false).setActive(false);
+        continue;
+      }
+      const t = p.age / p.life;
+      p.sprite.x += p.vx * dtSec;
+      p.sprite.y += p.vy * dtSec;
+      p.sprite.setScale(p.startScale + (p.endScale - p.startScale) * t);
+      p.sprite.setAlpha(p.startAlpha * (1 - t));
     }
 
-    return { container, type: proj.type };
+    for (const r of this.vfxRingPool) {
+      if (!r.active) continue;
+      r.age += dtSec;
+      if (r.age >= r.life) {
+        r.active = false;
+        r.sprite.setVisible(false).setActive(false);
+        continue;
+      }
+      const t = r.age / r.life;
+      const easeOut = 1 - (1 - t) * (1 - t) * (1 - t);
+      r.sprite.setScale(r.startScale + (r.endScale - r.startScale) * easeOut);
+      r.sprite.setAlpha(r.startAlpha * (1 - t));
+    }
   }
 
   private syncCrateVisual(crate: CrateSlotState): void {
@@ -686,16 +845,7 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   private spawnExplosionVfx(x: number, y: number, radius: number): void {
-    const ring = this.add.circle(x, y, 12, 0xffbe0b, 0.65).setDepth(35);
-    ring.setStrokeStyle(4, 0xff595e, 1);
-    this.tweens.add({
-      targets: ring,
-      scale: radius / 12,
-      alpha: 0,
-      duration: 280,
-      ease: 'Cubic.Out',
-      onComplete: () => ring.destroy(),
-    });
+    this.emitRing(x, y, radius, 0xff595e);
     this.spawnBurstVfx(x, y, 0xff595e, 12);
   }
 
@@ -703,16 +853,19 @@ export class ArenaScene extends Phaser.Scene {
     for (let i = 0; i < count; i++) {
       const a = (Math.PI * 2 * i) / count + Math.random() * 0.4;
       const dist = 24 + Math.random() * 34;
-      const p = this.add.circle(x, y, 3.5, color, 0.9).setDepth(35);
-      this.tweens.add({
-        targets: p,
-        x: x + Math.cos(a) * dist,
-        y: y + Math.sin(a) * dist,
-        alpha: 0,
-        scale: 0.4,
-        duration: 260,
-        onComplete: () => p.destroy(),
-      });
+      const life = 0.26;
+      const speed = dist / life;
+      this.emitParticle(
+        x,
+        y,
+        color,
+        0.38,
+        0.15,
+        life,
+        0.95,
+        Math.cos(a) * speed,
+        Math.sin(a) * speed,
+      );
     }
   }
 
@@ -733,8 +886,9 @@ export class ArenaScene extends Phaser.Scene {
     this.kartVisuals.clear();
     this.interpStates.clear();
 
-    for (const pv of this.projVisuals.values()) pv.container.destroy(true);
+    for (const pv of this.projVisuals.values()) this.releaseProjectileVisual(pv);
     this.projVisuals.clear();
+    this.resetVfxPools();
 
     const layer = this.add.layer().setDepth(0);
     this.mapLayer = layer;

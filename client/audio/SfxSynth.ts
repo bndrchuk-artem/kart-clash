@@ -8,6 +8,9 @@ export class SfxSynth {
   private masterGain: GainNode | null = null;
   private engineOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private lastShotSoundMs = 0;
+  private lastExplosionSoundMs = 0;
   private muted = false;
 
   constructor() {
@@ -59,9 +62,21 @@ export class SfxSynth {
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume();
       }
+      this.ensureNoiseBuffer();
     } catch {
       // Ignore audio initialization failures on restricted environments.
     }
+  }
+
+  private ensureNoiseBuffer(): void {
+    if (!this.ctx || this.noiseBuffer) return;
+    const sampleRate = this.ctx.sampleRate;
+    const buf = this.ctx.createBuffer(1, sampleRate, sampleRate);
+    const channel = buf.getChannelData(0);
+    for (let i = 0; i < sampleRate; i++) {
+      channel[i] = Math.random() * 2 - 1;
+    }
+    this.noiseBuffer = buf;
   }
 
   private ensureEngineNodes(): void {
@@ -139,17 +154,11 @@ export class SfxSynth {
     if (this.muted) return;
     this.unlock();
     if (!this.ctx || !this.masterGain) return;
-
-    const sampleRate = this.ctx.sampleRate;
-    const frameCount = Math.max(1, Math.floor(sampleRate * durationSec));
-    const buffer = this.ctx.createBuffer(1, frameCount, sampleRate);
-    const channel = buffer.getChannelData(0);
-    for (let i = 0; i < frameCount; i++) {
-      channel[i] = Math.random() * 2 - 1;
-    }
+    this.ensureNoiseBuffer();
+    if (!this.noiseBuffer) return;
 
     const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.noiseBuffer;
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
@@ -163,7 +172,10 @@ export class SfxSynth {
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.masterGain);
-    src.start(now);
+
+    const maxOffset = Math.max(0, this.noiseBuffer.duration - durationSec - 0.01);
+    const offset = maxOffset > 0 ? Math.random() * maxOffset : 0;
+    src.start(now, offset, durationSec);
   }
 
   public playRocketLaunch(): void {
@@ -172,11 +184,19 @@ export class SfxSynth {
   }
 
   public playExplosion(): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastExplosionSoundMs < 35) return;
+    this.lastExplosionSoundMs = nowMs;
+
     this.playTone(130, 34, 0.42, 'triangle', 0.45);
     this.playNoise(0.45, 580, 0.4);
   }
 
   public playShot(): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastShotSoundMs < 35) return;
+    this.lastShotSoundMs = nowMs;
+
     this.playTone(760, 210, 0.1, 'square', 0.18);
   }
 

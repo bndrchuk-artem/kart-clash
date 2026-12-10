@@ -113,8 +113,10 @@ export class UIController {
   private selectedMapId: MapId = 'city_polygon';
   private muted: boolean;
   private killFeedItems: Array<{ killer: string; victim: string; weapon: WeaponType }> = [];
-  private currentRoom: RoomInfo | null = null;
   private currentMode: 'menu' | 'offline' | 'online' = 'menu';
+  private lastTimerSec = -1;
+  private lastLbKey = '';
+  private lastBannerText = '';
 
   // Screens & modals
   private menuScreen!: HTMLElement;
@@ -536,8 +538,10 @@ export class UIController {
 
   public showMainMenu(): void {
     this.currentMode = 'menu';
-    this.currentRoom = null;
     this.killFeedItems = [];
+    this.lastTimerSec = -1;
+    this.lastLbKey = '';
+    this.lastBannerText = '';
     if (this.pauseDialog.open) this.pauseDialog.close();
     if (this.resultsDialog.open) this.resultsDialog.close();
     this.hudLayer.classList.add('hidden');
@@ -546,8 +550,10 @@ export class UIController {
 
   public showMatchHud(mode: 'offline' | 'online', mapId: MapId, room: RoomInfo | null): void {
     this.currentMode = mode;
-    this.currentRoom = room;
     this.killFeedItems = [];
+    this.lastTimerSec = -1;
+    this.lastLbKey = '';
+    this.lastBannerText = '';
     this.hudKillFeed.textContent = '';
 
     this.menuScreen.classList.add('hidden');
@@ -564,7 +570,6 @@ export class UIController {
 
   public updateRoomBadge(mode: 'offline' | 'online', room: RoomInfo | null): void {
     this.currentMode = mode;
-    this.currentRoom = room;
     this.hudModeBadge.textContent = '';
 
     if (mode === 'offline' || !room) {
@@ -692,42 +697,55 @@ export class UIController {
   public updateHudSnapshot(snapshot: WorldSnapshot, localKartId: string | null): void {
     if (this.currentMode === 'menu') return;
 
-    // Timer MM:SS
+    // Timer MM:SS (skip redundant DOM write if integer seconds did not change)
     const sec = Math.max(0, Math.ceil(snapshot.timeRemaining));
-    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-    const ss = String(sec % 60).padStart(2, '0');
-    this.hudTimer.textContent = `${mm}:${ss}`;
-    this.hudTimer.classList.toggle('urgent', sec <= 15);
-
-    // Leaderboard
-    this.hudLeaderboard.textContent = '';
-    for (const entry of snapshot.leaderboard) {
-      const isMe = entry.id === localKartId;
-      const row = el('div', `lb-row ${isMe ? 'me' : ''}`);
-      const left = el('span');
-      const rank = el('span', 'lb-rank', String(entry.place));
-      left.append(rank, entry.name);
-      const kills = el('span', undefined, String(entry.kills));
-      row.append(left, kills);
-      this.hudLeaderboard.append(row);
+    if (sec !== this.lastTimerSec) {
+      this.lastTimerSec = sec;
+      const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+      const ss = String(sec % 60).padStart(2, '0');
+      this.hudTimer.textContent = `${mm}:${ss}`;
+      this.hudTimer.classList.toggle('urgent', sec <= 15);
     }
 
-    // Local kart weapon / respawn status
+    // Leaderboard (rebuild DOM only when places, IDs, or kill counts change)
+    let lbKey = '';
+    for (const entry of snapshot.leaderboard) {
+      lbKey += `${entry.place}:${entry.id}:${entry.kills}|`;
+    }
+    if (lbKey !== this.lastLbKey) {
+      this.lastLbKey = lbKey;
+      this.hudLeaderboard.textContent = '';
+      for (const entry of snapshot.leaderboard) {
+        const isMe = entry.id === localKartId;
+        const row = el('div', `lb-row ${isMe ? 'me' : ''}`);
+        const left = el('span');
+        const rank = el('span', 'lb-rank', String(entry.place));
+        left.append(rank, entry.name);
+        const kills = el('span', undefined, String(entry.kills));
+        row.append(left, kills);
+        this.hudLeaderboard.append(row);
+      }
+    }
+
+    // Local kart respawn / invulnerability banner (avoid redundant DOM updates)
     const me = snapshot.karts.find((k) => k.id === localKartId);
     if (!me) return;
 
+    let bannerText = '';
     if (!me.alive) {
-      this.hudRespawnBanner.classList.remove('hidden');
-      this.hudRespawnBanner.textContent = `Знищено! Респавн через ${me.respawnTimer.toFixed(1)} с`;
+      bannerText = `Знищено! Респавн через ${me.respawnTimer.toFixed(1)} с`;
     } else if (me.invulnTimer > 0) {
-      this.hudRespawnBanner.classList.remove('hidden');
-      this.hudRespawnBanner.textContent = `Невразливість: ${me.invulnTimer.toFixed(1)} с`;
-    } else {
-      this.hudRespawnBanner.classList.add('hidden');
+      bannerText = `Невразливість: ${me.invulnTimer.toFixed(1)} с`;
     }
 
-    if (this.currentRoom) {
-      this.updateRoomBadge(this.currentMode, this.currentRoom);
+    if (bannerText !== this.lastBannerText) {
+      this.lastBannerText = bannerText;
+      if (bannerText) {
+        this.hudRespawnBanner.classList.remove('hidden');
+        this.hudRespawnBanner.textContent = bannerText;
+      } else {
+        this.hudRespawnBanner.classList.add('hidden');
+      }
     }
   }
 

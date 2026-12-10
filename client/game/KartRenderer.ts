@@ -106,7 +106,10 @@ function drawKartChassis(
 
 function drawSpikesRing(g: Phaser.GameObjects.Graphics): void {
   g.clear();
-  g.lineStyle(2, 0xe2e8f0, 0.8);
+  // Lightweight outer aura baked directly into static Graphics (avoids runtime PostFX FBO shaders)
+  g.lineStyle(6, 0x94a3b8, 0.22);
+  g.strokeCircle(0, 0, 34);
+  g.lineStyle(2, 0xe2e8f0, 0.85);
   g.strokeCircle(0, 0, 32);
 
   const spikeCount = 10;
@@ -246,7 +249,6 @@ export class KartVisual {
 
     this.spikesGfx = scene.add.graphics();
     drawSpikesRing(this.spikesGfx);
-    applySafeGlow(this.spikesGfx, 0x94a3b8, 2);
     this.spikesGfx.setVisible(false);
 
     this.bodyContainer.add([
