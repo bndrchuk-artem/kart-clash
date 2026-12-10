@@ -16,10 +16,12 @@ import type {
 } from '../types';
 import { doesCircleHitWallsOrObstacles, hasLineOfSight, shortestAngleDelta } from './Physics';
 
-const SPIKE_EVADE_RANGE_PX = 260;
-const SPIKE_ACTIVATE_RANGE_PX = 190;
-const SHOOT_MAX_RANGE_PX = 680;
-const SHOOT_AIM_TOLERANCE_RAD = 0.22;
+const SPIKE_EVADE_RANGE_PX = 230;
+const SPIKE_ACTIVATE_RANGE_PX = 180;
+const SHOOT_MAX_RANGE_PX = 480;
+const SHOOT_AIM_TOLERANCE_RAD = 0.28;
+const BOT_FIRE_DELAY_SEC = 0.55;
+const BOT_AIM_SPREAD_RAD = 0.24;
 const UNSTUCK_DURATION_SEC = 0.6;
 const STUCK_TRIGGER_SEC = 0.35;
 
@@ -252,19 +254,30 @@ export function computeBotInput(
       } else if (bot.spikesTimer > 0) {
         targetX = enemy.x;
         targetY = enemy.y;
+        bot.botAimTimer = 0;
+      } else if (bot.burstRemaining > 0) {
+        // Keep pursuing/spraying while burst finishes
+        targetX = enemy.x;
+        targetY = enemy.y;
+        bot.botAimTimer = 0;
       } else {
-        // Rocket or Shots: lead target slightly and verify line of sight against OBBs
+        // Rocket or Auto-rifle: weaker lead + aim wobble + reaction delay before firing
         const projSpeed = bot.weapon === 'rocket' ? ROCKET_SPEED : SHOTS_SPEED;
         const projRadius = bot.weapon === 'rocket' ? ROCKET_RADIUS : SHOTS_RADIUS;
-        const leadTime = Math.min(0.45, dist / projSpeed);
-        const leadX = enemy.x + enemy.vx * leadTime;
-        const leadY = enemy.y + enemy.vy * leadTime;
-        targetX = leadX;
-        targetY = leadY;
+        const leadTime = Math.min(0.25, (dist / projSpeed) * 0.25);
+        const rawLeadX = enemy.x + enemy.vx * leadTime;
+        const rawLeadY = enemy.y + enemy.vy * leadTime;
+
+        const baseAngle = Math.atan2(rawLeadY - bot.y, rawLeadX - bot.x);
+        const phase = (bot.botAimNoise ?? 0) + dt * 2.3;
+        bot.botAimNoise = phase;
+        const noisyAngle = baseAngle + Math.sin(phase * 3.1) * BOT_AIM_SPREAD_RAD;
+
+        targetX = bot.x + Math.cos(noisyAngle) * Math.max(120, dist);
+        targetY = bot.y + Math.sin(noisyAngle) * Math.max(120, dist);
 
         const clearShot = hasLineOfSight(bot.x, bot.y, enemy.x, enemy.y, map, projRadius);
-        const aimAngle = Math.atan2(leadY - bot.y, leadX - bot.x);
-        const aimErr = Math.abs(shortestAngleDelta(bot.angle, aimAngle));
+        const aimErr = Math.abs(shortestAngleDelta(bot.angle, baseAngle));
 
         if (
           clearShot &&
@@ -273,7 +286,13 @@ export function computeBotInput(
           aimErr <= SHOOT_AIM_TOLERANCE_RAD &&
           bot.fireCooldown <= 0
         ) {
-          fireSeq += 1;
+          bot.botAimTimer = (bot.botAimTimer ?? 0) + dt;
+          if (bot.botAimTimer >= BOT_FIRE_DELAY_SEC) {
+            bot.botAimTimer = 0;
+            fireSeq += 1;
+          }
+        } else {
+          bot.botAimTimer = 0;
         }
 
         if (!clearShot) {

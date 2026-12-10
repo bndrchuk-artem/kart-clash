@@ -88,6 +88,8 @@ export interface KartState {
   invulnTimer: number;
   weapon: WeaponType | null;
   ammo: number;
+  burstRemaining: number;
+  burstTimer: number;
   spikesTimer: number;
   fireCooldown: number;
   lastProcessedFireSeq: number;
@@ -98,6 +100,8 @@ export interface KartState {
   botUnstuckTimer?: number;
   botTurnDir?: number;
   botStuckAccum?: number;
+  botAimTimer?: number;
+  botAimNoise?: number;
 }
 
 export interface ProjectileState {

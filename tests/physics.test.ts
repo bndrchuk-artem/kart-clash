@@ -38,6 +38,8 @@ function makeKart(overrides: Partial<KartState> = {}): KartState {
     invulnTimer: 0,
     weapon: null,
     ammo: 0,
+    burstRemaining: 0,
+    burstTimer: 0,
     spikesTimer: 0,
     fireCooldown: 0,
     lastProcessedFireSeq: 0,

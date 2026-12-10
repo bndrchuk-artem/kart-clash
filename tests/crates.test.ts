@@ -3,7 +3,7 @@ import {
   CRATE_RESPAWN_SEC,
   ROCKET_AMMO,
   SHOTS_AMMO,
-  SPIKES_AMMO,
+  SPIKES_DURATION_SEC,
   TICK_DT,
   TICK_RATE,
 } from '../shared/config/balance';
@@ -35,6 +35,8 @@ function makeKart(overrides: Partial<KartState> = {}): KartState {
     invulnTimer: 0,
     weapon: null,
     ammo: 0,
+    burstRemaining: 0,
+    burstTimer: 0,
     spikesTimer: 0,
     fireCooldown: 0,
     lastProcessedFireSeq: 0,
@@ -44,7 +46,7 @@ function makeKart(overrides: Partial<KartState> = {}): KartState {
   };
 }
 
-describe('Crates — fixed spawn points, pickup eligibility and 6.0 s respawn', () => {
+describe('Crates — fixed spawns, 40/40/20 weights, auto-spikes & 10.0 s respawn', () => {
   it('spawns crates exclusively on the exact fixed crateSpawns coordinates of each map', () => {
     for (const map of [CITY_POLYGON_MAP, ICE_STADIUM_MAP]) {
       const slots = createCrateSlots(map);
@@ -58,10 +60,13 @@ describe('Crates — fixed spawn points, pickup eligibility and 6.0 s respawn', 
     }
   });
 
-  it('rolls all 3 weapons uniformly with exact starting ammo', () => {
+  it('uses 40% rocket / 40% shots / 20% spikes probabilities and auto-activates spikes on pickup', () => {
     expect(rollRandomWeapon(() => 0.05)).toBe('rocket');
-    expect(rollRandomWeapon(() => 0.5)).toBe('shots');
-    expect(rollRandomWeapon(() => 0.95)).toBe('spikes');
+    expect(rollRandomWeapon(() => 0.39)).toBe('rocket');
+    expect(rollRandomWeapon(() => 0.41)).toBe('shots');
+    expect(rollRandomWeapon(() => 0.79)).toBe('shots');
+    expect(rollRandomWeapon(() => 0.81)).toBe('spikes');
+    expect(rollRandomWeapon(() => 0.99)).toBe('spikes');
 
     const crates = createCrateSlots(CITY_POLYGON_MAP);
     const center = crates[0];
@@ -77,18 +82,21 @@ describe('Crates — fixed spawn points, pickup eligibility and 6.0 s respawn', 
 
     const k2 = makeKart({ id: 'k2', x: 800, y: 255 });
     const c2 = { ...crates[1] };
-    stepCrates([c2], [k2], events, TICK_DT, () => 0.45);
+    stepCrates([c2], [k2], events, TICK_DT, () => 0.55);
     expect(k2.weapon).toBe('shots');
     expect(k2.ammo).toBe(SHOTS_AMMO);
 
     const k3 = makeKart({ id: 'k3', x: 800, y: 745 });
     const c3 = { ...crates[2] };
-    stepCrates([c3], [k3], events, TICK_DT, () => 0.85);
-    expect(k3.weapon).toBe('spikes');
-    expect(k3.ammo).toBe(SPIKES_AMMO);
+    stepCrates([c3], [k3], events, TICK_DT, () => 0.9);
+    // Spikes auto-activate immediately on pickup for 6.0 s
+    expect(k3.weapon).toBeNull();
+    expect(k3.ammo).toBe(0);
+    expect(k3.spikesTimer).toBe(SPIKES_DURATION_SEC);
+    expect(events.some((e) => e.type === 'weapon_fired' && e.weapon === 'spikes')).toBe(true);
   });
 
-  it('ignores crate pickup when weapon slot is occupied or spikes are active', () => {
+  it('ignores crate pickup when weapon slot is occupied, burst is active, or spikes are active', () => {
     const crates = createCrateSlots(CITY_POLYGON_MAP);
     const slot = crates[0];
     const events: WorldEvent[] = [];
@@ -105,12 +113,24 @@ describe('Crates — fixed spawn points, pickup eligibility and 6.0 s respawn', 
     expect(armedKart.weapon).toBe('shots');
     expect(armedKart.ammo).toBe(4);
 
+    const burstingKart = makeKart({
+      x: slot.x,
+      y: slot.y,
+      weapon: null,
+      ammo: 2,
+      burstRemaining: 2,
+      burstTimer: 0.2,
+    });
+    expect(canKartPickupCrate(burstingKart)).toBe(false);
+    stepCrates([slot], [burstingKart], events, TICK_DT);
+    expect(slot.active).toBe(true);
+
     const spikedKart = makeKart({
       x: slot.x,
       y: slot.y,
       weapon: null,
       ammo: 0,
-      spikesTimer: 5.0,
+      spikesTimer: 4.0,
     });
     expect(canKartPickupCrate(spikedKart)).toBe(false);
     stepCrates([slot], [spikedKart], events, TICK_DT);
@@ -119,7 +139,7 @@ describe('Crates — fixed spawn points, pickup eligibility and 6.0 s respawn', 
     expect(events).toHaveLength(0);
   });
 
-  it('respawns picked-up crate at the exact same coordinates after 6.0 s', () => {
+  it('respawns picked-up crate at the exact same coordinates after 10.0 s', () => {
     const crates = createCrateSlots(ICE_STADIUM_MAP);
     const slot = crates[0];
     const origX = slot.x;
@@ -129,17 +149,18 @@ describe('Crates — fixed spawn points, pickup eligibility and 6.0 s respawn', 
     const kart = makeKart({ x: origX, y: origY });
     stepCrates([slot], [kart], events, TICK_DT, () => 0.1);
     expect(slot.active).toBe(false);
+    expect(slot.respawnTimer).toBe(10.0);
 
-    // Move kart away and tick for 5.95 s (357 ticks at 60 Hz)
+    // Move kart away and tick for 9.95 s (597 ticks at 60 Hz)
     kart.x = 120;
     kart.y = 120;
-    for (let i = 0; i < TICK_RATE * 6 - 3; i++) {
+    for (let i = 0; i < TICK_RATE * 10 - 3; i++) {
       stepCrates([slot], [kart], events, TICK_DT);
     }
     expect(slot.active).toBe(false);
     expect(slot.respawnTimer).toBeGreaterThan(0);
 
-    // Remaining 3 ticks reach 6.0 s
+    // Remaining 3 ticks reach 10.0 s
     for (let i = 0; i < 3; i++) {
       stepCrates([slot], [kart], events, TICK_DT);
     }

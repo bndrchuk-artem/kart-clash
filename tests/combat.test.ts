@@ -13,6 +13,7 @@ import {
 import {
   applyDamageToKart,
   selectFarthestSpawn,
+  stepBurstFire,
   stepKartCombatTimers,
   stepProjectiles,
   stepSpikesCollisions,
@@ -40,6 +41,8 @@ function makeKart(overrides: Partial<KartState> = {}): KartState {
     invulnTimer: 0,
     weapon: null,
     ammo: 0,
+    burstRemaining: 0,
+    burstTimer: 0,
     spikesTimer: 0,
     fireCooldown: 0,
     lastProcessedFireSeq: 0,
@@ -49,7 +52,7 @@ function makeKart(overrides: Partial<KartState> = {}): KartState {
   };
 }
 
-describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerability', () => {
+describe('Combat — rocket, 6-round 350 ms auto-burst, 6.0 s spikes, respawn & invulnerability', () => {
   it('rocket (1 charge) deals 3 damage (100% HP instant kill) and clears weapon slot', () => {
     const events: WorldEvent[] = [];
     const projectiles: ProjectileState[] = [];
@@ -64,7 +67,7 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
       weapon: 'rocket',
       ammo: ROCKET_AMMO,
     });
-    const victim = makeKart({ id: 'victim', name: 'Бот Макс', x: 820, y: 255 });
+    const victim = makeKart({ id: 'victim', name: 'Бот Ден', x: 820, y: 255 });
 
     const fired = tryFireWeapon(
       shooter,
@@ -79,7 +82,7 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
     expect(shooter.ammo).toBe(0);
     expect(projectiles).toHaveLength(1);
 
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 40; i++) {
       stepProjectiles(projectiles, [shooter, victim], CITY_POLYGON_MAP, events, TICK_DT);
     }
 
@@ -168,7 +171,7 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
     expect(shieldedBehind.hp).toBe(3);
   });
 
-  it('shots (6 rounds) is semi-auto (1 Space = 1 shot), enforces cooldown and deals 1/3 HP per hit', () => {
+  it('auto-rifle (shots, 6 rounds) fires all 6 shots at 350 ms intervals after one Space press and deals 1/3 HP per hit', () => {
     const events: WorldEvent[] = [];
     const projectiles: ProjectileState[] = [];
     let seq = 1;
@@ -181,13 +184,13 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
       weapon: 'shots',
       ammo: SHOTS_AMMO,
     });
-    const target = makeKart({ id: 'target', x: 850, y: 255 });
+    const target = makeKart({ id: 'target', x: 820, y: 255 });
 
-    // First press fires 1 bullet
+    // Single Space press triggers shot #1 immediately and queues 5 remaining rounds
     expect(
       tryFireWeapon(
         shooter,
-        { aimX: 850, aimY: 255, gas: false, fireSeq: 1 },
+        { aimX: 820, aimY: 255, gas: false, fireSeq: 1 },
         projectiles,
         CITY_POLYGON_MAP,
         () => `p_${seq++}`,
@@ -195,12 +198,13 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
       ),
     ).toBe(true);
     expect(shooter.ammo).toBe(5);
+    expect(shooter.burstRemaining).toBe(5);
 
-    // Holding Space (same fireSeq) does NOT autofire
+    // Pressing Space again while burst is active is ignored
     expect(
       tryFireWeapon(
         shooter,
-        { aimX: 850, aimY: 255, gas: false, fireSeq: 1 },
+        { aimX: 820, aimY: 255, gas: false, fireSeq: 2 },
         projectiles,
         CITY_POLYGON_MAP,
         () => `p_${seq++}`,
@@ -208,76 +212,37 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
       ),
     ).toBe(false);
 
-    // Rapid spam within 0.15 s cooldown is rejected
-    expect(
-      tryFireWeapon(
-        shooter,
-        { aimX: 850, aimY: 255, gas: false, fireSeq: 2 },
-        projectiles,
-        CITY_POLYGON_MAP,
-        () => `p_${seq++}`,
-        events,
-      ),
-    ).toBe(false);
-    expect(shooter.ammo).toBe(5);
+    // Step through 2.0 seconds (120 ticks) and watch shots #2..#6 fire automatically every 0.35 s (21 ticks)
+    const firedTicks: number[] = [0];
+    let hpAfterFirstHit = 3;
+    let hpAfterSecondHit = 3;
 
-    // Advance first shot projectile -> 1 damage (3 HP -> 2 HP)
-    for (let i = 0; i < 30; i++) {
+    for (let t = 1; t <= 120; t++) {
+      const prevFiredCount = events.filter((e) => e.type === 'weapon_fired').length;
+      stepBurstFire(shooter, projectiles, CITY_POLYGON_MAP, () => `p_${seq++}`, events, TICK_DT);
+      const nextFiredCount = events.filter((e) => e.type === 'weapon_fired').length;
+      if (nextFiredCount > prevFiredCount) {
+        firedTicks.push(t);
+      }
+
       stepProjectiles(projectiles, [shooter, target], CITY_POLYGON_MAP, events, TICK_DT);
-    }
-    expect(target.alive).toBe(true);
-    expect(target.hp).toBe(2);
-
-    // Fire 2 more times after cooldown -> 2nd hit leaves 1 HP, 3rd hit destroys 3-HP target
-    let currentFireSeq = 2;
-    const expectedHpAfterHit = [1, 0];
-    for (let shot = 0; shot < 2; shot++) {
-      for (let t = 0; t < 12; t++) {
-        stepKartCombatTimers(shooter, [shooter, target], CITY_POLYGON_MAP, events, TICK_DT);
-      }
-      currentFireSeq += 1;
-      expect(
-        tryFireWeapon(
-          shooter,
-          { aimX: 850, aimY: 255, gas: false, fireSeq: currentFireSeq },
-          projectiles,
-          CITY_POLYGON_MAP,
-          () => `p_${seq++}`,
-          events,
-        ),
-      ).toBe(true);
-      for (let i = 0; i < 30; i++) {
-        stepProjectiles(projectiles, [shooter, target], CITY_POLYGON_MAP, events, TICK_DT);
-      }
-      expect(target.hp).toBe(expectedHpAfterHit[shot]);
+      if (target.hp === 2 && hpAfterFirstHit === 3) hpAfterFirstHit = 2;
+      if (target.hp === 1 && hpAfterSecondHit === 3) hpAfterSecondHit = 1;
     }
 
+    expect(firedTicks).toHaveLength(6);
+    expect(firedTicks).toEqual([0, 21, 42, 63, 84, 105]);
+    expect(hpAfterFirstHit).toBe(2);
+    expect(hpAfterSecondHit).toBe(1);
     expect(target.alive).toBe(false);
+    expect(target.hp).toBe(0);
     expect(shooter.kills).toBe(1);
-    expect(shooter.ammo).toBe(3);
-
-    // Remaining 3 shots empty the weapon slot
-    for (let shot = 0; shot < 3; shot++) {
-      for (let t = 0; t < 12; t++) {
-        stepKartCombatTimers(shooter, [shooter, target], CITY_POLYGON_MAP, events, TICK_DT);
-      }
-      currentFireSeq += 1;
-      expect(
-        tryFireWeapon(
-          shooter,
-          { aimX: 850, aimY: 255, gas: false, fireSeq: currentFireSeq },
-          projectiles,
-          CITY_POLYGON_MAP,
-          () => `p_${seq++}`,
-          events,
-        ),
-      ).toBe(true);
-    }
     expect(shooter.ammo).toBe(0);
+    expect(shooter.burstRemaining).toBe(0);
     expect(shooter.weapon).toBeNull();
   });
 
-  it('spikes last 9.0 s, persist after killing a rival, deactivate at 9.0 s, and support mutual kills', () => {
+  it('spikes last 6.0 s, persist after killing a rival, deactivate at 6.0 s, and support mutual kills', () => {
     const events: WorldEvent[] = [];
     const projectiles: ProjectileState[] = [];
     const spiked = makeKart({
@@ -305,10 +270,10 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
     expect(victim1.alive).toBe(false);
     expect(spiked.alive).toBe(true);
     expect(spiked.kills).toBe(1);
-    expect(spiked.spikesTimer).toBe(SPIKES_DURATION_SEC);
+    expect(spiked.spikesTimer).toBe(6.0);
 
-    // Tick 8.95 s (537 ticks) -> still active; remaining 3 ticks (9.0 s) -> expires cleanly
-    for (let i = 0; i < TICK_RATE * 9 - 3; i++) {
+    // Tick 5.95 s (357 ticks) -> still active; remaining 3 ticks (6.0 s) -> expires cleanly
+    for (let i = 0; i < TICK_RATE * 6 - 3; i++) {
       stepKartCombatTimers(spiked, [spiked], CITY_POLYGON_MAP, events, TICK_DT);
     }
     expect(spiked.spikesTimer).toBeGreaterThan(0);
@@ -344,9 +309,8 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
     ];
 
     const expectedSpawn = selectFarthestSpawn(karts, CITY_POLYGON_MAP, 'dead');
-    expect(expectedSpawn.y).toBeGreaterThan(500); // Farthest from top-row rivals
+    expect(expectedSpawn.y).toBeGreaterThan(500);
 
-    // Tick 2.45 s (147 ticks) -> still dead; remaining 3 ticks reach 2.5 s -> respawns
     for (let i = 0; i < TICK_RATE * 2.5 - 3; i++) {
       stepKartCombatTimers(karts[0], karts, CITY_POLYGON_MAP, events, TICK_DT);
     }
@@ -361,7 +325,6 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
     expect(respawned.y).toBe(expectedSpawn.y);
     expect(respawned.invulnTimer).toBe(SPAWN_INVULNERABILITY_SEC);
 
-    // Invulnerable kart takes zero damage and cannot kill with spikes
     respawned.spikesTimer = 5.0;
     const hitDuringShield = applyDamageToKart(respawned, karts[1], 3, 'rocket', events);
     expect(hitDuringShield).toBe(false);
@@ -371,7 +334,6 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
     stepSpikesCollisions([respawned, nearby], events);
     expect(nearby.alive).toBe(true);
 
-    // Also verify rocket impact while shielded leaves victim unharmed
     const attacker = makeKart({
       id: 'att',
       x: respawned.x - 100,
@@ -388,13 +350,12 @@ describe('Combat — rocket, 6 semi-auto shots, 9 s spikes, respawn & invulnerab
       () => 'p_inv',
       events,
     );
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 25; i++) {
       stepProjectiles(projectiles, [attacker, respawned], CITY_POLYGON_MAP, events, TICK_DT);
     }
     expect(respawned.alive).toBe(true);
     expect(respawned.hp).toBe(KART_MAX_HP);
 
-    // After 2.0 s invulnerability expires, kart becomes vulnerable again
     for (let i = 0; i < TICK_RATE * 2; i++) {
       stepKartCombatTimers(respawned, karts, CITY_POLYGON_MAP, events, TICK_DT);
     }

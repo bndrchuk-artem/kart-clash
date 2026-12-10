@@ -1,3 +1,4 @@
+import { SPIKES_DURATION_SEC } from '../../shared/config/balance';
 import { MAP_LIST } from '../../shared/data/maps';
 import { getSkinById, SKINS } from '../../shared/data/skins';
 import type {
@@ -29,7 +30,7 @@ export interface UIActions {
 
 const WEAPON_LABELS: Record<WeaponType, string> = {
   rocket: 'Ракета',
-  shots: 'Постріли',
+  shots: 'Автомат',
   spikes: 'Шипи',
 };
 
@@ -315,7 +316,7 @@ export class UIController {
     const lbHead = el('div', 'lb-head');
     lbHead.append(el('span', undefined, 'Таблиця матчу'), el('span', undefined, 'Кіли'));
     this.hudLeaderboard = el('div');
-    const lbFoot = el('div', 'lb-foot', '1–4 місця отримують монети');
+    const lbFoot = el('div', 'lb-foot', 'Монети за 1–6 місця');
     lbPanel.append(lbHead, this.hudLeaderboard, lbFoot);
     hudRight.append(lbPanel);
     hudTop.append(hudLeft, hudCenter, hudRight);
@@ -652,8 +653,7 @@ export class UIController {
     this.hudLeaderboard.textContent = '';
     for (const entry of snapshot.leaderboard) {
       const isMe = entry.id === localKartId;
-      const noCoin = entry.place > 4;
-      const row = el('div', `lb-row ${isMe ? 'me' : ''} ${noCoin ? 'no-coin' : ''}`);
+      const row = el('div', `lb-row ${isMe ? 'me' : ''}`);
       const left = el('span');
       const rank = el('span', 'lb-rank', String(entry.place));
       left.append(rank, entry.name);
@@ -680,7 +680,7 @@ export class UIController {
     if (me.spikesTimer > 0) {
       this.hudWeaponIcon.textContent = '⚙';
       this.hudWeaponName.textContent = `Шипи активні • ${me.spikesTimer.toFixed(1)} с`;
-      const pct = Math.max(1, Math.min(6, Math.ceil((me.spikesTimer / 9.0) * 6)));
+      const pct = Math.max(1, Math.min(6, Math.ceil((me.spikesTimer / SPIKES_DURATION_SEC) * 6)));
       for (let i = 0; i < 6; i++) {
         this.hudWeaponPips.append(el('span', `pip ${i < pct ? '' : 'empty'}`));
       }
@@ -690,13 +690,13 @@ export class UIController {
       this.hudWeaponPips.append(el('span', 'pip'));
     } else if (me.weapon === 'shots') {
       this.hudWeaponIcon.textContent = '•';
-      this.hudWeaponName.textContent = `Постріли • ${me.ammo}/6 (Пробіл)`;
+      this.hudWeaponName.textContent = `Автомат • ${me.ammo}/6 (Пробіл)`;
       for (let i = 0; i < 6; i++) {
         this.hudWeaponPips.append(el('span', `pip ${i < me.ammo ? '' : 'empty'}`));
       }
     } else if (me.weapon === 'spikes') {
       this.hudWeaponIcon.textContent = '⚙';
-      this.hudWeaponName.textContent = 'Шипи готові • 9.0 с (Пробіл)';
+      this.hudWeaponName.textContent = `Шипи готові • ${SPIKES_DURATION_SEC.toFixed(1)} с (Пробіл)`;
       this.hudWeaponPips.append(el('span', 'pip'));
     } else {
       this.hudWeaponIcon.textContent = '—';
@@ -733,7 +733,7 @@ export class UIController {
       this.resultsTableBody.append(tr);
     }
 
-    this.resultsBalanceNote.textContent = `Отримано за матч: +${rewardCoins} монет • Загальний баланс: ${updatedBalance} монет (нагорода за 1–4 місця)`;
+    this.resultsBalanceNote.textContent = `Отримано за матч: +${rewardCoins} монет • Загальний баланс: ${updatedBalance} монет (нагорода за 1–6 місця)`;
 
     if (!this.resultsDialog.open) {
       this.resultsDialog.showModal();

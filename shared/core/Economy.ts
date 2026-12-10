@@ -1,4 +1,4 @@
-import { PLACEMENT_REWARDS, STARTER_SKIN_ID } from '../config/balance';
+import { PLACEMENT_REWARDS, STARTER_SKIN_ID, STARTING_COINS } from '../config/balance';
 import { getSkinById, isValidSkinId } from '../data/skins';
 import type { KartState, LeaderboardEntry, PlayerProfile } from '../types';
 
@@ -8,7 +8,7 @@ export interface SkinActionResult {
   profile: PlayerProfile;
 }
 
-/** Return coin payout for a 1-based match placement (1–4 earn coins, 5–6+ earn 0). */
+/** Return coin payout for a 1-based match placement (1–6: 100, 75, 50, 30, 20, 15). */
 export function getRewardForPlace(place: number): number {
   if (!Number.isInteger(place) || place < 1 || place > PLACEMENT_REWARDS.length) {
     return 0;
@@ -55,12 +55,12 @@ function cleanNickname(nickname?: string): string {
   return trimmed.length > 0 ? trimmed : 'Гравець';
 }
 
-/** Create a clean default profile with the free starter skin unlocked and equipped. */
+/** Create a clean default profile with starting coins and the free starter skin. */
 export function createDefaultProfile(playerId: string, nickname?: string): PlayerProfile {
   return {
     playerId,
     nickname: cleanNickname(nickname),
-    coins: 0,
+    coins: STARTING_COINS,
     ownedSkins: [STARTER_SKIN_ID],
     equippedSkin: STARTER_SKIN_ID,
   };

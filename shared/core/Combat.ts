@@ -7,7 +7,7 @@ import {
   ROCKET_RADIUS,
   ROCKET_SPEED,
   ROCKET_TTL_SEC,
-  SHOTS_COOLDOWN_SEC,
+  SHOTS_BURST_INTERVAL_SEC,
   SHOTS_DAMAGE,
   SHOTS_RADIUS,
   SHOTS_SPEED,
@@ -88,6 +88,8 @@ export function respawnKart(
   kart.invulnTimer = SPAWN_INVULNERABILITY_SEC;
   kart.weapon = null;
   kart.ammo = 0;
+  kart.burstRemaining = 0;
+  kart.burstTimer = 0;
   kart.spikesTimer = 0;
   kart.fireCooldown = 0;
   kart.botStuckAccum = 0;
@@ -167,6 +169,8 @@ export function applyDamageToKart(
   victim.speed = 0;
   victim.weapon = null;
   victim.ammo = 0;
+  victim.burstRemaining = 0;
+  victim.burstTimer = 0;
   victim.spikesTimer = 0;
   victim.fireCooldown = 0;
   victim.respawnTimer = RESPAWN_DELAY_SEC;
@@ -195,9 +199,47 @@ export function applyDamageToKart(
   return true;
 }
 
+function spawnBullet(
+  kart: KartState,
+  projectiles: ProjectileState[],
+  map: ArenaMap,
+  nextProjId: () => string,
+  events: WorldEvent[],
+): void {
+  const dirX = Math.cos(kart.angle);
+  const dirY = Math.sin(kart.angle);
+  const spawnX = kart.x + dirX * PROJECTILE_SPAWN_OFFSET_PX;
+  const spawnY = kart.y + dirY * PROJECTILE_SPAWN_OFFSET_PX;
+
+  events.push({
+    type: 'weapon_fired',
+    kartId: kart.id,
+    weapon: 'shots',
+    x: spawnX,
+    y: spawnY,
+    angle: kart.angle,
+  });
+
+  if (!doesCircleHitWallsOrObstacles(spawnX, spawnY, SHOTS_RADIUS, map)) {
+    projectiles.push({
+      id: nextProjId(),
+      type: 'bullet',
+      ownerId: kart.id,
+      x: spawnX,
+      y: spawnY,
+      vx: dirX * SHOTS_SPEED,
+      vy: dirY * SHOTS_SPEED,
+      angle: kart.angle,
+      radius: SHOTS_RADIUS,
+      damage: SHOTS_DAMAGE,
+      ttl: SHOTS_TTL_SEC,
+    });
+  }
+}
+
 /**
  * Process discrete weapon firing/activation when input.fireSeq advances.
- * Guarantees semi-auto behavior (1 Space press = at most 1 shot; holding Space never autofires).
+ * For 'shots' (Автомат), one press triggers the full 6-round burst at 350 ms intervals.
  */
 export function tryFireWeapon(
   kart: KartState,
@@ -233,7 +275,7 @@ export function tryFireWeapon(
     return true;
   }
 
-  if (weapon === 'shots' && kart.fireCooldown > 1e-9) {
+  if (weapon === 'shots' && kart.burstRemaining > 0) {
     return false;
   }
 
@@ -281,40 +323,49 @@ export function tryFireWeapon(
     return true;
   }
 
-  // Semi-auto shots (6 rounds, 1/3 HP damage per hit, 0.15s anti-spam cooldown)
-  kart.ammo -= 1;
-  kart.fireCooldown = SHOTS_COOLDOWN_SEC;
-  if (kart.ammo <= 0) {
-    kart.ammo = 0;
+  // Автомат (shots): fire first bullet immediately and queue remaining rounds at 350 ms intervals.
+  kart.ammo = Math.max(0, kart.ammo - 1);
+  kart.burstRemaining = kart.ammo;
+  kart.burstTimer = kart.burstRemaining > 0 ? SHOTS_BURST_INTERVAL_SEC : 0;
+  if (kart.burstRemaining <= 0) {
     kart.weapon = null;
   }
 
-  events.push({
-    type: 'weapon_fired',
-    kartId: kart.id,
-    weapon: 'shots',
-    x: spawnX,
-    y: spawnY,
-    angle: kart.angle,
-  });
+  spawnBullet(kart, projectiles, map, nextProjId, events);
+  return true;
+}
 
-  if (!doesCircleHitWallsOrObstacles(spawnX, spawnY, SHOTS_RADIUS, map)) {
-    projectiles.push({
-      id: nextProjId(),
-      type: 'bullet',
-      ownerId: kart.id,
-      x: spawnX,
-      y: spawnY,
-      vx: dirX * SHOTS_SPEED,
-      vy: dirY * SHOTS_SPEED,
-      angle: kart.angle,
-      radius: SHOTS_RADIUS,
-      damage: SHOTS_DAMAGE,
-      ttl: SHOTS_TTL_SEC,
-    });
+/**
+ * Advance automatic burst firing for 'shots' (Автомат) every 350 ms until all 6 rounds are fired.
+ */
+export function stepBurstFire(
+  kart: KartState,
+  projectiles: ProjectileState[],
+  map: ArenaMap,
+  nextProjId: () => string,
+  events: WorldEvent[],
+  dt = TICK_DT,
+): void {
+  if (!kart.alive || kart.burstRemaining <= 0) {
+    return;
   }
 
-  return true;
+  kart.burstTimer -= dt;
+  if (kart.burstTimer > 1e-9) {
+    return;
+  }
+
+  spawnBullet(kart, projectiles, map, nextProjId, events);
+  kart.burstRemaining -= 1;
+  kart.ammo = Math.max(0, kart.ammo - 1);
+
+  if (kart.burstRemaining > 0) {
+    kart.burstTimer = SHOTS_BURST_INTERVAL_SEC;
+  } else {
+    kart.burstTimer = 0;
+    kart.ammo = 0;
+    kart.weapon = null;
+  }
 }
 
 /**

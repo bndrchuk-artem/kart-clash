@@ -4,8 +4,9 @@ import {
   ROCKET_AMMO,
   SHOTS_AMMO,
   SPIKES_AMMO,
+  SPIKES_DURATION_SEC,
   TICK_DT,
-  WEAPON_POOL,
+  WEAPON_DROP_WEIGHTS,
 } from '../config/balance';
 import type {
   ArenaMap,
@@ -26,13 +27,16 @@ export function createCrateSlots(map: ArenaMap): CrateSlotState[] {
   }));
 }
 
-/** Pick one of the three weapon types with uniform 1/3 probability. */
+/** Pick one of the three weapon types using configured weights (40% rocket, 40% shots, 20% spikes). */
 export function rollRandomWeapon(rng: () => number = Math.random): WeaponType {
-  const idx = Math.min(
-    WEAPON_POOL.length - 1,
-    Math.max(0, Math.floor(rng() * WEAPON_POOL.length)),
-  );
-  return WEAPON_POOL[idx];
+  const r = Math.min(0.999999999, Math.max(0, rng()));
+  if (r < WEAPON_DROP_WEIGHTS.rocket) {
+    return 'rocket';
+  }
+  if (r < WEAPON_DROP_WEIGHTS.rocket + WEAPON_DROP_WEIGHTS.shots) {
+    return 'shots';
+  }
+  return 'spikes';
 }
 
 /** Return starting ammunition/charges for a picked-up weapon. */
@@ -49,10 +53,15 @@ export function getInitialWeaponAmmo(weapon: WeaponType): number {
 
 /**
  * A kart can pick up a crate only if it is alive, its weapon slot is empty,
- * and spikes are not currently active.
+ * no burst is running, and spikes are not currently active.
  */
 export function canKartPickupCrate(kart: KartState): boolean {
-  return kart.alive && kart.weapon === null && kart.spikesTimer <= 0;
+  return (
+    kart.alive &&
+    kart.weapon === null &&
+    kart.burstRemaining <= 0 &&
+    kart.spikesTimer <= 0
+  );
 }
 
 /**
@@ -85,10 +94,17 @@ export function stepCrates(
       const dy = kart.y - crate.y;
       if (dx * dx + dy * dy <= pickupSq) {
         const weapon = rollRandomWeapon(rng);
-        kart.weapon = weapon;
-        kart.ammo = getInitialWeaponAmmo(weapon);
         crate.active = false;
         crate.respawnTimer = CRATE_RESPAWN_SEC;
+
+        if (weapon === 'spikes') {
+          kart.weapon = null;
+          kart.ammo = 0;
+          kart.spikesTimer = SPIKES_DURATION_SEC;
+        } else {
+          kart.weapon = weapon;
+          kart.ammo = getInitialWeaponAmmo(weapon);
+        }
 
         events.push({
           type: 'crate_pickup',
@@ -98,6 +114,17 @@ export function stepCrates(
           x: crate.x,
           y: crate.y,
         });
+
+        if (weapon === 'spikes') {
+          events.push({
+            type: 'weapon_fired',
+            kartId: kart.id,
+            weapon: 'spikes',
+            x: kart.x,
+            y: kart.y,
+            angle: kart.angle,
+          });
+        }
         break;
       }
     }

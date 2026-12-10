@@ -22,6 +22,7 @@ import type {
 import { computeBotInput } from './BotAI';
 import {
   selectFarthestSpawn,
+  stepBurstFire,
   stepKartCombatTimers,
   stepProjectiles,
   stepSpikesCollisions,
@@ -129,6 +130,8 @@ export class GameWorld {
       invulnTimer: SPAWN_INVULNERABILITY_SEC,
       weapon: null,
       ammo: 0,
+      burstRemaining: 0,
+      burstTimer: 0,
       spikesTimer: 0,
       fireCooldown: 0,
       lastProcessedFireSeq: 0,
@@ -141,6 +144,8 @@ export class GameWorld {
       kart.botUnstuckTimer = 0;
       kart.botTurnDir = 1;
       kart.botStuckAccum = 0;
+      kart.botAimTimer = 0;
+      kart.botAimNoise = 0;
     }
     return kart;
   }
@@ -256,6 +261,7 @@ export class GameWorld {
         this.inputs.set(kart.id, input);
       }
 
+      stepBurstFire(kart, this.projectiles, this.map, this.nextProjectileId, events, dt);
       tryFireWeapon(kart, input, this.projectiles, this.map, this.nextProjectileId, events);
       stepKartPhysics(kart, input, this.map, dt);
     }
@@ -333,12 +339,15 @@ export class GameWorld {
       kart.invulnTimer = SPAWN_INVULNERABILITY_SEC;
       kart.weapon = null;
       kart.ammo = 0;
+      kart.burstRemaining = 0;
+      kart.burstTimer = 0;
       kart.spikesTimer = 0;
       kart.fireCooldown = 0;
       kart.kills = 0;
       kart.deaths = 0;
       kart.botStuckAccum = 0;
       kart.botUnstuckTimer = 0;
+      kart.botAimTimer = 0;
       this.inputs.set(kart.id, createNeutralInput(kart));
     });
   }
