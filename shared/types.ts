@@ -171,6 +171,12 @@ export interface RoomInfo {
 
 export type ClientMessage =
   | {
+      type: 'identify';
+      playerId: string;
+      nickname: string;
+      equippedSkin?: string;
+    }
+  | {
       type: 'join_quick';
       playerId: string;
       nickname: string;
