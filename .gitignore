@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build & test outputs
+dist/
+coverage/
+*.tsbuildinfo
+
+# Environment & runtime data
+.env
+.env.*
+!.env.example
+server/data/profiles.json
+server/data/*.tmp
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
