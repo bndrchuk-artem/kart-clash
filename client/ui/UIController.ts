@@ -10,11 +10,11 @@ import type {
   WorldSnapshot,
 } from '../../shared/types';
 import { renderKartPreviewOnCanvas } from '../game/KartRenderer';
+import { renderArenaPreviewOnCanvas } from './ArenaPreview';
 
 export interface UIActions {
   onNicknameChange: (name: string) => void;
   onMapSelect: (mapId: MapId) => void;
-  onPlayQuickOnline: () => void;
   onCreatePrivateRoom: (withBots: boolean) => void;
   onJoinPrivateRoom: (code: string) => void;
   onPlayOfflineBots: () => void;
@@ -22,7 +22,6 @@ export interface UIActions {
   onEquipSkin: (skinId: string) => void;
   onToggleMute: () => boolean;
   onResumeGame: () => void;
-  onOpenPause: () => void;
   onExitToMenu: () => void;
   onPlayAgain: () => void;
 }
@@ -42,6 +41,64 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function createHeadphonesIcon(muted: boolean): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '20');
+  svg.setAttribute('height', '20');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const band = document.createElementNS(SVG_NS, 'path');
+  band.setAttribute('d', 'M4 14v-2a8 8 0 0 1 16 0v2');
+  band.setAttribute('stroke', 'currentColor');
+  band.setAttribute('stroke-width', '2.1');
+  band.setAttribute('stroke-linecap', 'round');
+
+  const leftCup = document.createElementNS(SVG_NS, 'rect');
+  leftCup.setAttribute('x', '3');
+  leftCup.setAttribute('y', '13');
+  leftCup.setAttribute('width', '4.2');
+  leftCup.setAttribute('height', '7');
+  leftCup.setAttribute('rx', '2');
+  leftCup.setAttribute('fill', 'currentColor');
+
+  const rightCup = document.createElementNS(SVG_NS, 'rect');
+  rightCup.setAttribute('x', '16.8');
+  rightCup.setAttribute('y', '13');
+  rightCup.setAttribute('width', '4.2');
+  rightCup.setAttribute('height', '7');
+  rightCup.setAttribute('rx', '2');
+  rightCup.setAttribute('fill', 'currentColor');
+
+  svg.append(band, leftCup, rightCup);
+
+  if (muted) {
+    const slash = document.createElementNS(SVG_NS, 'line');
+    slash.setAttribute('x1', '3.5');
+    slash.setAttribute('y1', '3.5');
+    slash.setAttribute('x2', '20.5');
+    slash.setAttribute('y2', '20.5');
+    slash.setAttribute('stroke', '#ef4444');
+    slash.setAttribute('stroke-width', '2.6');
+    slash.setAttribute('stroke-linecap', 'round');
+    svg.append(slash);
+  }
+
+  return svg;
+}
+
+function renderSoundButton(btn: HTMLButtonElement, muted: boolean): void {
+  btn.textContent = '';
+  btn.append(createHeadphonesIcon(muted));
+  btn.classList.toggle('muted', muted);
+  btn.setAttribute('aria-pressed', String(muted));
+  btn.setAttribute('aria-label', muted ? 'Увімкнути звук' : 'Вимкнути звук');
+  btn.title = muted ? 'Звук вимкнено' : 'Звук увімкнено';
 }
 
 /**
@@ -93,7 +150,6 @@ export class UIController {
   private hudTimer!: HTMLElement;
   private hudLeaderboard!: HTMLElement;
   private hudRespawnBanner!: HTMLElement;
-  private hudSoundBtn!: HTMLButtonElement;
   private pauseSoundBtn!: HTMLButtonElement;
 
   // Results widgets
@@ -126,18 +182,16 @@ export class UIController {
 
     const head = el('div', 'menu-header');
     const brandWrap = el('div');
-    brandWrap.append(
-      el('div', 'brand-title', 'KART CLASH'),
-      el('div', 'brand-sub', '2D Бойова карт-арена • 6 гравців • 3 хвилини'),
-    );
+    brandWrap.append(el('div', 'brand-title', 'KART CLASH'));
 
     const headActions = el('div', 'header-actions');
     const coinsBadge = el('div', 'coins-badge');
     this.menuCoinsValue = el('span', undefined, '0 монет');
     coinsBadge.append(el('span', 'coin-dot'), this.menuCoinsValue);
 
-    this.menuSoundBtn = el('button', 'btn-ghost', this.muted ? 'Звук: Вимк' : 'Звук: Увімк');
+    this.menuSoundBtn = el('button', 'icon-btn sound-icon-btn');
     this.menuSoundBtn.type = 'button';
+    renderSoundButton(this.menuSoundBtn, this.muted);
     this.menuSoundBtn.addEventListener('click', () => this.handleToggleMute());
     headActions.append(coinsBadge, this.menuSoundBtn);
     head.append(brandWrap, headActions);
@@ -177,16 +231,21 @@ export class UIController {
     nickGroup.append(nickLabel, this.nicknameInput);
 
     const mapGroup = el('div', 'field-group');
-    mapGroup.append(el('label', undefined, 'Оберіть арену (однакова фізика)'));
+    mapGroup.append(el('label', undefined, 'АРЕНА'));
     const mapRow = el('div', 'map-selector');
     for (const map of MAP_LIST) {
-      const btn = el('button', `map-pill ${map.id === this.selectedMapId ? 'active' : ''}`);
+      const btn = el('button', `map-tile ${map.id === this.selectedMapId ? 'active' : ''}`);
       btn.type = 'button';
       btn.dataset.mapId = map.id;
-      btn.append(
-        el('strong', undefined, map.name),
-        el('small', undefined, `${map.obstacles.length} OBB • ${map.crateSpawns.length} коробок`),
-      );
+      btn.setAttribute('aria-label', map.name);
+      btn.title = map.name;
+
+      const previewCanvas = el('canvas', 'map-preview-canvas');
+      previewCanvas.width = 240;
+      previewCanvas.height = 150;
+      renderArenaPreviewOnCanvas(previewCanvas, map);
+
+      btn.append(previewCanvas, el('span', 'map-tile-caption', map.name));
       btn.addEventListener('click', () => {
         this.selectedMapId = map.id;
         for (const [id, b] of this.mapButtons.entries()) {
@@ -203,19 +262,15 @@ export class UIController {
     grid.append(previewBox, formCol);
 
     const modeButtons = el('div', 'mode-buttons');
-    const quickBtn = el('button', 'btn-primary', 'Швидка гра (Онлайн)');
-    quickBtn.type = 'button';
-    quickBtn.addEventListener('click', () => this.actions.onPlayQuickOnline());
-
-    const privateBtn = el('button', 'btn-secondary', 'Приватна кімната');
+    const privateBtn = el('button', 'btn-primary', 'Грати (приватна кімната)');
     privateBtn.type = 'button';
     privateBtn.addEventListener('click', () => this.openRoomDialog());
 
-    const botsBtn = el('button', 'btn-ghost', 'Гра з ботами (Офлайн)');
+    const botsBtn = el('button', 'btn-secondary', 'Гра з ботами (Офлайн)');
     botsBtn.type = 'button';
     botsBtn.addEventListener('click', () => this.actions.onPlayOfflineBots());
 
-    modeButtons.append(quickBtn, privateBtn, botsBtn);
+    modeButtons.append(privateBtn, botsBtn);
 
     const controlsStrip = el(
       'div',
@@ -236,8 +291,10 @@ export class UIController {
     const gCoins = el('div', 'coins-badge');
     this.garageCoinsValue = el('span', undefined, '0 монет');
     gCoins.append(el('span', 'coin-dot'), this.garageCoinsValue);
-    const gClose = el('button', 'btn-ghost', 'Закрити');
+    const gClose = el('button', 'icon-btn close-x-btn', '×');
     gClose.type = 'button';
+    gClose.setAttribute('aria-label', 'Закрити');
+    gClose.title = 'Закрити';
     gClose.addEventListener('click', () => this.garageDialog.close());
     gRight.append(gCoins, gClose);
     gHead.append(gTitle, gRight);
@@ -251,8 +308,10 @@ export class UIController {
     const rHead = el('div', 'dialog-head');
     const rTitle = el('h1', undefined, 'Приватна кімната');
     rTitle.id = 'room-dialog-title';
-    const rClose = el('button', 'btn-ghost', 'Закрити');
+    const rClose = el('button', 'icon-btn close-x-btn', '×');
     rClose.type = 'button';
+    rClose.setAttribute('aria-label', 'Закрити');
+    rClose.title = 'Закрити';
     rClose.addEventListener('click', () => this.roomDialog.close());
     rHead.append(rTitle, rClose);
 
@@ -335,22 +394,12 @@ export class UIController {
     const hudBottom = el('div', 'hud-bottom');
 
     const hudBottomRight = el('div', 'hud-bottom-right');
-    const quickBtns = el('div', 'hud-quick-btns');
-    this.hudSoundBtn = el('button', 'btn-ghost', this.muted ? 'Звук: Вимк' : 'Звук: Увімк');
-    this.hudSoundBtn.type = 'button';
-    this.hudSoundBtn.addEventListener('click', () => this.handleToggleMute());
-
-    const pauseBtn = el('button', 'btn-ghost', 'Пауза (Esc)');
-    pauseBtn.type = 'button';
-    pauseBtn.addEventListener('click', () => this.actions.onOpenPause());
-    quickBtns.append(this.hudSoundBtn, pauseBtn);
-
     const hudLegend = el(
       'div',
       'hud-pill controls-strip',
       'Миша — кермо • ЛКМ — газ • Пробіл — вогонь • Esc — пауза',
     );
-    hudBottomRight.append(quickBtns, hudLegend);
+    hudBottomRight.append(hudLegend);
     hudBottom.append(hudBottomRight);
 
     this.hudLayer.append(hudTop, this.hudRespawnBanner, hudBottom);
@@ -361,7 +410,11 @@ export class UIController {
     const pHead = el('div', 'dialog-head');
     const pTitle = el('h1', undefined, 'Пауза');
     pTitle.id = 'pause-title';
-    pHead.append(pTitle);
+    this.pauseSoundBtn = el('button', 'icon-btn sound-icon-btn');
+    this.pauseSoundBtn.type = 'button';
+    renderSoundButton(this.pauseSoundBtn, this.muted);
+    this.pauseSoundBtn.addEventListener('click', () => this.handleToggleMute());
+    pHead.append(pTitle, this.pauseSoundBtn);
 
     const pStack = el('div', 'room-actions-stack');
     const resumeBtn = el('button', 'btn-primary', 'Продовжити гру');
@@ -371,17 +424,13 @@ export class UIController {
       this.actions.onResumeGame();
     });
 
-    this.pauseSoundBtn = el('button', 'btn-ghost', this.muted ? 'Звук: Вимк' : 'Звук: Увімк');
-    this.pauseSoundBtn.type = 'button';
-    this.pauseSoundBtn.addEventListener('click', () => this.handleToggleMute());
-
     const exitBtn = el('button', 'btn-ghost', 'Вийти в головне меню');
     exitBtn.type = 'button';
     exitBtn.addEventListener('click', () => {
       this.pauseDialog.close();
       this.actions.onExitToMenu();
     });
-    pStack.append(resumeBtn, this.pauseSoundBtn, exitBtn);
+    pStack.append(resumeBtn, exitBtn);
     this.pauseDialog.append(pHead, pStack);
     this.pauseDialog.addEventListener('cancel', (e) => {
       e.preventDefault();
@@ -461,10 +510,8 @@ export class UIController {
 
   private handleToggleMute(): void {
     this.muted = this.actions.onToggleMute();
-    const label = this.muted ? 'Звук: Вимк' : 'Звук: Увімк';
-    this.menuSoundBtn.textContent = label;
-    this.hudSoundBtn.textContent = label;
-    this.pauseSoundBtn.textContent = label;
+    renderSoundButton(this.menuSoundBtn, this.muted);
+    renderSoundButton(this.pauseSoundBtn, this.muted);
   }
 
   public syncProfile(profile: PlayerProfile): void {

@@ -20,8 +20,9 @@ function bootstrap(): void {
 
   let selectedMapId: MapId = 'city_polygon';
   let activeMode: 'menu' | 'offline' | 'online' = 'menu';
-  let lastOnlineRoomMode: 'quick' | 'private' = 'quick';
   let lastPrivateWithBots = true;
+  let lastOnlineMapId: MapId = 'city_polygon';
+  let pendingPlayAgainRejoin = false;
   let localKartId = 'local_player';
   let currentRoomCode: string | null = null;
 
@@ -48,22 +49,9 @@ function bootstrap(): void {
           arenaScene.startAttractMode(mapId);
         }
       },
-      onPlayQuickOnline: async () => {
-        sfx.unlock();
-        sfx.playUiClick();
-        lastOnlineRoomMode = 'quick';
-        const ok = await network.connect();
-        if (!ok) {
-          ui.showToast('Сервер недоступний — запущено офлайн-матч із ботами!');
-          startOffline();
-          return;
-        }
-        network.joinQuick(profileStore.getProfile(), selectedMapId);
-      },
       onCreatePrivateRoom: async (withBots) => {
         sfx.unlock();
         sfx.playUiClick();
-        lastOnlineRoomMode = 'private';
         lastPrivateWithBots = withBots;
         const ok = await network.connect();
         if (!ok) {
@@ -76,7 +64,6 @@ function bootstrap(): void {
       onJoinPrivateRoom: async (code) => {
         sfx.unlock();
         sfx.playUiClick();
-        lastOnlineRoomMode = 'private';
         const ok = await network.connect();
         if (!ok) {
           ui.showToast('Сервер недоступний — приєднання до кімнати неможливе.');
@@ -127,18 +114,13 @@ function bootstrap(): void {
         sfx.playUiClick();
         arenaScene.setPaused(false);
       },
-      onOpenPause: () => {
-        if (activeMode === 'menu') return;
-        sfx.playUiClick();
-        arenaScene.setPaused(true);
-        ui.openPause();
-      },
       onExitToMenu: () => {
         sfx.playUiClick();
         if (activeMode === 'online') {
           network.leaveRoom();
         }
         activeMode = 'menu';
+        pendingPlayAgainRejoin = false;
         currentRoomCode = null;
         arenaScene.setPaused(false);
         arenaScene.startAttractMode(selectedMapId);
@@ -148,11 +130,13 @@ function bootstrap(): void {
         sfx.unlock();
         sfx.playUiClick();
         if (activeMode === 'online' && network.isConnected()) {
+          const roomCodeToRejoin = currentRoomCode;
           currentRoomCode = null;
-          if (lastOnlineRoomMode === 'private') {
-            network.createRoom(profileStore.getProfile(), selectedMapId, lastPrivateWithBots);
+          if (roomCodeToRejoin) {
+            pendingPlayAgainRejoin = true;
+            network.joinRoom(profileStore.getProfile(), roomCodeToRejoin);
           } else {
-            network.joinQuick(profileStore.getProfile(), selectedMapId);
+            network.createRoom(profileStore.getProfile(), lastOnlineMapId, lastPrivateWithBots);
           }
         } else {
           startOffline();
@@ -201,6 +185,7 @@ function bootstrap(): void {
       ui.syncProfile(synced);
     },
     onRoomState: (room) => {
+      pendingPlayAgainRejoin = false;
       const isNewJoin =
         activeMode !== 'online' ||
         localKartId !== room.yourKartId ||
@@ -208,6 +193,10 @@ function bootstrap(): void {
       activeMode = 'online';
       localKartId = room.yourKartId;
       currentRoomCode = room.roomCode;
+      lastOnlineMapId = room.mapId;
+      if (room.isPrivate) {
+        lastPrivateWithBots = room.withBots;
+      }
       if (isNewJoin) {
         ui.showMatchHud('online', room.mapId, room);
         arenaScene.startOnlineMatch(room.mapId, room.yourKartId);
@@ -232,10 +221,17 @@ function bootstrap(): void {
       const synced = profileStore.syncFromServer(profile);
       ui.syncProfile(synced);
     },
-    onError: (_code, message) => {
+    onError: (code, message) => {
+      if (code === 'ROOM_NOT_FOUND' && pendingPlayAgainRejoin) {
+        pendingPlayAgainRejoin = false;
+        network.createRoom(profileStore.getProfile(), lastOnlineMapId, lastPrivateWithBots);
+        return;
+      }
+      pendingPlayAgainRejoin = false;
       ui.showToast(message);
     },
     onDisconnect: () => {
+      pendingPlayAgainRejoin = false;
       if (activeMode === 'online') {
         activeMode = 'menu';
         currentRoomCode = null;
